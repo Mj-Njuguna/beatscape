@@ -1,0 +1,26 @@
+# dependencies and build output
+node_modules/
+dist/
+coverage/
+test-results/
+playwright-report/
+*.tsbuildinfo
+
+# desktop build output (Tauri)
+src-tauri/target/
+src-tauri/gen/
+
+# secrets and local environment
+.env
+.env.*
+*.pem
+*.key
+
+# editor configuration
+.vscode/
+.idea/
+
+# OS clutter
+.DS_Store
+Thumbs.db
+*.log
