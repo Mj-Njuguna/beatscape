@@ -1,5 +1,6 @@
 ﻿import { FrameDelay, emptyFrame, type AudioFrame } from './audio/analysis';
 import { AudioEngine, SourceError, type SourceKind, type TrackInfo } from './audio/engine';
+import * as spotify from './audio/spotify';
 import { PALETTES, resolvePalette } from './scenes/palettes';
 import { SCENES, sceneById } from './scenes/registry';
 import { paramValues, type Scene, type SceneDef } from './scenes/types';
@@ -10,6 +11,7 @@ import { Panel } from './ui/panel';
 import { Rail } from './ui/rail';
 import { isBackKey, isTyping, keyToDirection, moveFocus } from './ui/spatial';
 import { StartScreen } from './ui/start';
+import { TrackOverlay } from './ui/track';
 
 const QUALITY_SCALE: Record<Exclude<Settings['quality'], 'auto'>, number> = { low: 0.5, medium: 0.75, high: 1 };
 const CYCLE_BEATS: Partial<Record<Settings['autoCycle'], number>> = { beats16: 16, beats32: 32, beats64: 64 };
@@ -20,6 +22,7 @@ export class App {
   private store = new SettingsStore();
   private stage = h('div', { id: 'stage', 'aria-hidden': 'true' });
   private scene: Scene | null = null;
+  private outgoing: { scene: Scene; def: SceneDef; until: number }[] = [];
   private sceneDef: SceneDef = sceneById(this.store.value.scene);
   private switchToken = 0;
   private delay = new FrameDelay();
@@ -29,16 +32,16 @@ export class App {
   private start: StartScreen;
   private rail: Rail;
   private panel: Panel;
-  private trackEl = h('div', { class: 'track gone', 'aria-live': 'polite' });
-  private trackTitle = h('p', { class: 't' });
-  private trackArtist = h('p', { class: 'a' });
+  private track = new TrackOverlay();
+  private sourceTrack: TrackInfo = { title: '', artist: '' };
+  private spotifyTimer = 0;
+  private spotifyKey = '';
   private toastEl = h('div', { class: 'toast gone', role: 'status' });
   private fpsEl = h('div', { class: 'fps', hidden: true });
   private dropEl = h('div', { class: 'drop', hidden: true }, 'Drop audio files to play them');
 
   private chromeTimer = 0;
   private toastTimer = 0;
-  private trackShownAt = -Infinity;
   private beatsSinceSwitch = 0;
   private secondsSinceSwitch = 0;
   private fpsEma = 60;
@@ -69,8 +72,7 @@ export class App {
       notify: (m) => this.toast(m),
       close: () => this.closePanel(),
     });
-    this.trackEl.append(this.trackTitle, this.trackArtist);
-    root.append(this.stage, this.trackEl, this.rail.el, this.panel.el, this.start.el, this.toastEl, this.fpsEl, this.dropEl);
+    root.append(this.stage, this.track.el, this.rail.el, this.panel.el, this.start.el, this.toastEl, this.fpsEl, this.dropEl);
 
     this.engine.onTrackChange = (t) => this.showTrack(t);
     this.engine.onSourceEnded = (m) => { this.rail.setSource(null); this.start.show(false); this.start.showError(m); };
@@ -84,6 +86,8 @@ export class App {
     void this.setScene(this.sceneDef.id, false);
     this.start.show(false);
     requestAnimationFrame((t) => this.loop(t));
+    // returning from Spotify's sign-in page
+    void spotify.completeSignIn().then((msg) => { if (msg) { this.toast(msg); if (spotify.isConnected()) this.panel.show('songs'); } });
   }
 
   // ---------------------------------------------------------------- sources
@@ -98,12 +102,35 @@ export class App {
     this.start.hide();
     this.showChrome();
     void this.keepAwake();
+    this.spotifyKey = '';
+    this.pollSpotify();
   }
 
   private showTrack(t: TrackInfo): void {
-    this.trackTitle.textContent = t.title;
-    this.trackArtist.textContent = t.artist;
-    this.trackShownAt = performance.now();
+    this.sourceTrack = t;
+    // while Spotify is answering for system/mic capture, its song info wins over the generic source label
+    if (this.spotifyKey && (this.engine.kind === 'system' || this.engine.kind === 'mic')) return;
+    this.track.show(t, !this.reducedMotion);
+  }
+
+  /** While capturing system audio or the mic, ask Spotify what is playing every few seconds. */
+  private pollSpotify(): void {
+    clearTimeout(this.spotifyTimer);
+    const live = this.engine.kind === 'system' || this.engine.kind === 'mic';
+    if (!live || !spotify.isConnected()) {
+      if (this.spotifyKey) { this.spotifyKey = ''; this.track.show(this.sourceTrack, !this.reducedMotion); }
+      if (live) this.spotifyTimer = window.setTimeout(() => this.pollSpotify(), 15000);
+      return;
+    }
+    spotify.fetchNowPlaying()
+      .then((np) => {
+        const key = np ? `${np.title}|${np.artist}` : '';
+        if (key === this.spotifyKey) return;
+        this.spotifyKey = key;
+        this.track.show(np ? { title: np.title, artist: np.artist, album: np.album, art: np.art } : this.sourceTrack, !this.reducedMotion);
+      })
+      .catch(() => { /* offline or rate-limited: try again next round */ })
+      .finally(() => { if (document.visibilityState === 'visible') this.spotifyTimer = window.setTimeout(() => this.pollSpotify(), 5000); });
   }
 
   // ---------------------------------------------------------------- scenes
@@ -122,11 +149,23 @@ export class App {
       return;
     }
     if (token !== this.switchToken) { next.dispose(); return; }
-    this.scene?.dispose();
+    // crossfade: the new scene fades in on top while the old one keeps playing underneath, then is disposed
+    this.outgoing.forEach((o) => o.scene.dispose());
+    this.outgoing = [];
+    if (this.scene) {
+      if (this.reducedMotion) this.scene.dispose();
+      else {
+        this.scene.canvas.classList.add('leaving');
+        this.outgoing.push({ scene: this.scene, def: this.sceneDef, until: performance.now() + 750 });
+      }
+    }
     this.scene = next;
     this.sceneDef = def;
+    next.canvas.classList.add('entering');
     this.stage.append(next.canvas);
     this.resize();
+    void next.canvas.offsetWidth;
+    requestAnimationFrame(() => next.canvas.classList.remove('entering'));
     this.beatsSinceSwitch = 0;
     this.secondsSinceSwitch = 0;
     if (announce) this.toast(def.name);
@@ -237,7 +276,9 @@ export class App {
     window.addEventListener('pointermove', wake);
     window.addEventListener('pointerdown', wake);
     window.addEventListener('keydown', (e) => this.onKey(e));
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && this.engine.kind) void this.keepAwake(); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && this.engine.kind) { void this.keepAwake(); this.pollSpotify(); }
+    });
 
     let dragDepth = 0;
     window.addEventListener('dragenter', (e) => { if (e.dataTransfer?.types.includes('Files')) { dragDepth++; this.dropEl.hidden = false; } });
@@ -374,13 +415,16 @@ export class App {
     }
     this.lastFrame = frame;
 
+    const palette = resolvePalette(s.palette, s.customPalette);
+    const now = performance.now();
+    // keep fading-out scenes animating underneath until the crossfade finishes
+    this.outgoing = this.outgoing.filter((o) => {
+      if (now >= o.until) { o.scene.dispose(); return false; }
+      o.scene.render(frame, { palette, glow: s.glow, speed: s.speed, params: paramValues(o.def, s.sceneParams[o.def.id]) });
+      return true;
+    });
     if (this.scene) {
-      this.scene.render(frame, {
-        palette: resolvePalette(s.palette, s.customPalette),
-        glow: s.glow,
-        speed: s.speed,
-        params: paramValues(this.sceneDef, s.sceneParams[this.sceneDef.id]),
-      });
+      this.scene.render(frame, { palette, glow: s.glow, speed: s.speed, params: paramValues(this.sceneDef, s.sceneParams[this.sceneDef.id]) });
     }
 
     this.updateTrack(frame, s);
@@ -389,15 +433,11 @@ export class App {
   }
 
   private updateTrack(f: AudioFrame, s: Readonly<Settings>): void {
-    const sinceChange = performance.now() - this.trackShownAt;
-    const show = this.engine.kind !== null && !!this.trackTitle.textContent && !this.start.visible &&
-      (s.trackDisplay === 'always' || (s.trackDisplay === 'change' && (sinceChange < 8000 || !this.chromeHidden)));
-    this.trackEl.classList.toggle('gone', !show);
-    if (show && !this.reducedMotion) {
-      // the title breathes with the bass: Bricolage Grotesque's width axis follows the low end
-      const wdth = 82 + 18 * Math.min(1, f.bass * 1.2 + f.pulse * 0.25);
-      this.trackTitle.style.fontStretch = `${wdth.toFixed(1)}%`;
-    }
+    const sinceChange = performance.now() - this.track.shownAt;
+    const show = this.engine.kind !== null && this.track.hasTitle && !this.start.visible &&
+      (s.trackDisplay === 'always' || (s.trackDisplay === 'change' && (sinceChange < 9000 || !this.chromeHidden)));
+    this.track.setVisible(show);
+    if (show && !this.reducedMotion) this.track.breathe(f.bass, f.pulse);
     if (this.start.visible && !this.reducedMotion) {
       this.start.wordmark.style.fontStretch = `${(80 + 20 * Math.min(1, f.bass * 1.6)).toFixed(1)}%`;
     }

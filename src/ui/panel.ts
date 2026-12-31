@@ -1,3 +1,4 @@
+import * as spotify from '../audio/spotify';
 import { PALETTES, customPalette, type Palette } from '../scenes/palettes';
 import { sceneById } from '../scenes/registry';
 import { paramValues, type ParamDef } from '../scenes/types';
@@ -32,7 +33,7 @@ export class Panel {
   constructor(private store: SettingsStore, presets: Preset[], private a: PanelActions) {
     this.presets = presets;
     this.body = h('div');
-    this.el = h('aside', { class: 'panel', hidden: true, 'aria-label': 'Tune', role: 'dialog' },
+    this.el = h('aside', { class: 'panel', inert: true, 'aria-hidden': 'true', 'aria-label': 'Tune', role: 'dialog' },
       h('header', {},
         h('h1', {}, 'Tune'),
         h('button', { class: 'btn', on: { click: () => a.close() } }, 'Done')),
@@ -44,17 +45,17 @@ export class Panel {
     });
   }
 
-  get open(): boolean { return !this.el.hidden; }
+  get open(): boolean { return this.el.classList.contains('open'); }
 
   show(focusSection?: string): void {
     this.render();
-    this.el.hidden = false;
+    this.el.classList.add('open'); this.el.inert = false; this.el.removeAttribute('aria-hidden');
     const target = focusSection ? this.el.querySelector<HTMLElement>(`[data-section="${focusSection}"]`) : null;
     (target ?? this.el.querySelector<HTMLElement>('input, button.switch, button.choice, button.swatch'))?.focus();
     target?.scrollIntoView({ block: 'start' });
   }
 
-  hide(): void { this.el.hidden = true; }
+  hide(): void { this.el.classList.remove('open'); this.el.inert = true; this.el.setAttribute('aria-hidden', 'true'); }
 
   /** re-render while keeping focus on the same control */
   private render(): void {
@@ -89,6 +90,7 @@ export class Panel {
         this.toggle('showFps', 'Show frame rate', s.showFps),
         this.range('hideControlsAfter', 'Hide controls after', s.hideControlsAfter, 1, 15, 1, 's'),
       ]),
+      this.spotifySection(s),
       this.section('Record', 'record', 'Save a video clip of the scene and sound to your downloads.', [
         h('button', { class: this.a.isRecording() ? 'btn primary' : 'btn', 'data-key': 'record', on: { click: () => { this.a.toggleRecording(); this.render(); } } },
           this.a.isRecording() ? 'Stop and save clip' : 'Start recording'),
@@ -204,6 +206,34 @@ export class Panel {
         h('button', { class: 'btn', 'data-key': 'export', disabled: !this.presets.length, on: { click: () => download('beatscape-looks.json', new Blob([exportPresets(this.presets)], { type: 'application/json' })) } }, 'Export looks'),
         h('button', { class: 'btn', 'data-key': 'import', on: { click: () => fileInput.click() } }, 'Import looks'),
         fileInput),
+    ]);
+  }
+
+  private spotifySection(s: Readonly<Settings>): HTMLElement {
+    const hint = 'Files show their own song names. When you capture system audio, beatscape can ask Spotify what is playing. This talks directly to Spotify from your browser and is stored only here.';
+    if (spotify.isConnected()) {
+      return this.section('Song names', 'songs', hint, [
+        h('div', { class: 'inline' },
+          h('span', { class: 'status-ok' }, 'Connected to Spotify'),
+          h('button', { class: 'btn', 'data-key': 'spotify-off', on: { click: () => { spotify.disconnect(); this.a.notify('Spotify disconnected.'); this.render(); } } }, 'Disconnect')),
+      ]);
+    }
+    const id = h('input', { type: 'text', class: 'text-input', value: s.spotifyClientId, placeholder: 'Spotify Client ID', maxLength: 32, spellcheck: false, autocomplete: 'off', 'aria-label': 'Spotify Client ID' });
+    const go = async () => {
+      try {
+        this.store.update({ spotifyClientId: id.value.trim() });
+        this.store.flush();
+        await spotify.connect(id.value);
+      } catch (e) { this.a.notify(e instanceof Error ? e.message : 'Could not connect to Spotify.'); }
+    };
+    id.addEventListener('keydown', (e) => { if (e.key === 'Enter') void go(); });
+    const redirect = spotify.redirectUri();
+    return this.section('Song names', 'songs', hint, [
+      h('ol', { class: 'steps' },
+        h('li', {}, 'Create a free app at ', h('a', { href: 'https://developer.spotify.com/dashboard', target: '_blank', rel: 'noopener' }, 'developer.spotify.com'), ' (choose Web API).'),
+        h('li', {}, 'Add this Redirect URI to it: ', h('code', {}, redirect)),
+        h('li', {}, 'Paste the app’s Client ID below and connect.')),
+      h('div', { class: 'inline' }, id, h('button', { class: 'btn primary', 'data-key': 'spotify-on', on: { click: () => void go() } }, 'Connect Spotify')),
     ]);
   }
 

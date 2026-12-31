@@ -30,7 +30,7 @@ export class StartScreen {
     this.wordmark = h('h1', { class: 'wordmark' }, 'beatscape');
     this.error = h('p', { class: 'error', role: 'alert' });
     this.keep = h('button', { class: 'keep', hidden: true, on: { click: () => this.close() } }, 'Keep the current source');
-    const buttons = COPY.map((c) => {
+    const buttons = COPY.map((c, n) => {
       const reason = support[c.kind];
       const b = h('button', {
         class: 'source', disabled: !!reason, 'data-source': c.kind, title: reason ?? '',
@@ -39,18 +39,22 @@ export class StartScreen {
       h('span', { class: 'title' }, c.title),
       h('span', { class: 'desc' }, reason ?? c.desc));
       b.style.setProperty('--gel', c.gel);
+      b.style.setProperty('--n', String(n)); // staggered entrance order
       return b;
     });
-    this.el = h('section', { class: 'start', 'aria-label': 'Choose what to listen to' },
-      this.wordmark,
-      h('p', { class: 'lede' }, 'Music you can see, made for big screens. Pick what to listen to.'),
-      h('div', { class: 'sources' }, ...buttons),
-      this.error,
-      this.keep,
-      h('p', { class: 'footnote' }, 'Free and open source. Nothing you play leaves this device. ',
-        h('a', { href: REPO_URL, target: '_blank', rel: 'noopener' }, 'Source code on GitHub')),
+    this.el = h('section', { class: 'start intro', 'aria-label': 'Choose what to listen to' },
+      h('div', { class: 'start-inner' },
+        this.wordmark,
+        h('p', { class: 'lede' }, 'Music you can see, made for big screens. Pick what to listen to.'),
+        h('div', { class: 'sources' }, ...buttons),
+        this.error,
+        this.keep,
+        h('p', { class: 'footnote' }, 'Free and open source. Nothing you play leaves this device. ',
+          h('a', { href: REPO_URL, target: '_blank', rel: 'noopener' }, 'Source code on GitHub'))),
       this.fileInput,
     );
+    // the intro plays once; reopening the screen later should be instant
+    window.setTimeout(() => this.el.classList.remove('intro'), 1800);
   }
 
   private async run(kind: SourceKind, files?: File[]): Promise<void> {
@@ -62,7 +66,11 @@ export class StartScreen {
     }
   }
 
+  private leaveTimer = 0;
+
   show(hasSource: boolean): void {
+    clearTimeout(this.leaveTimer);
+    this.el.classList.remove('leaving');
     this.el.hidden = false;
     document.body.classList.add('picking');
     this.keep.hidden = !hasSource;
@@ -70,10 +78,13 @@ export class StartScreen {
     (this.el.querySelector<HTMLButtonElement>('.source:not([disabled])'))?.focus();
   }
 
+  /** fades out, then removes itself from the layout */
   hide(): void {
-    this.el.hidden = true;
+    if (this.el.hidden || this.el.classList.contains('leaving')) return;
+    this.el.classList.add('leaving');
     document.body.classList.remove('picking');
+    this.leaveTimer = window.setTimeout(() => { this.el.hidden = true; this.el.classList.remove('leaving'); }, 450);
   }
-  get visible(): boolean { return !this.el.hidden; }
+  get visible(): boolean { return !this.el.hidden && !this.el.classList.contains('leaving'); }
   showError(message: string): void { this.error.textContent = message; }
 }

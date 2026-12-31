@@ -3,12 +3,16 @@
   type AudioFrame,
 } from './analysis';
 import { DemoBeat } from './demo';
+import { readFileTags, titleFromFileName } from './metadata';
 
 export type SourceKind = 'system' | 'mic' | 'file' | 'demo';
 
 export interface TrackInfo {
   title: string;
   artist: string;
+  album?: string;
+  /** cover art URL (object URL for files, https for Spotify) */
+  art?: string | null;
 }
 
 export interface EngineTuning {
@@ -60,6 +64,7 @@ export class AudioEngine {
   private playlist: File[] = [];
   private playlistIndex = 0;
   private objectUrl: string | null = null;
+  private artUrl: string | null = null;
 
   tuning: EngineTuning = { sensitivity: 0.6, smoothing: 0.5, beatSensitivity: 0.5 };
 
@@ -181,11 +186,23 @@ export class AudioEngine {
     if (this.objectUrl) URL.revokeObjectURL(this.objectUrl);
     this.objectUrl = URL.createObjectURL(f);
     this.player.src = this.objectUrl;
-    const name = f.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ');
-    const m = name.match(/^(.+?)\s+-\s+(.+)$/);
-    this.setTrack(m ? { artist: m[1], title: m[2] } : { title: name, artist: this.playlist.length > 1 ? `Track ${i + 1} of ${this.playlist.length}` : '' });
+    // embedded tags first (title, artist, album, cover), then a tidied file name
+    const fromName = titleFromFileName(f.name);
+    const tags = await readFileTags(f);
+    if (this.playlist[this.playlistIndex] !== f) return; // skipped again while reading
+    if (this.artUrl) URL.revokeObjectURL(this.artUrl);
+    this.artUrl = tags?.picture ? URL.createObjectURL(new Blob([tags.picture.data as Uint8Array<ArrayBuffer>], { type: tags.picture.mime })) : null;
+    this.setTrack({
+      title: tags?.title || fromName.title,
+      artist: tags?.artist || fromName.artist || (this.playlist.length > 1 ? `Track ${i + 1} of ${this.playlist.length}` : ''),
+      album: tags?.album ?? '',
+      art: this.artUrl,
+    });
     if ('mediaSession' in navigator) {
-      navigator.mediaSession.metadata = new MediaMetadata({ title: this.track.title, artist: this.track.artist, album: 'beatscape' });
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: this.track.title, artist: this.track.artist, album: this.track.album || 'beatscape',
+        artwork: this.artUrl ? [{ src: this.artUrl, type: tags?.picture?.mime }] : [],
+      });
       navigator.mediaSession.setActionHandler('nexttrack', () => this.nextTrack());
       navigator.mediaSession.setActionHandler('previoustrack', () => this.prevTrack());
     }
@@ -202,7 +219,7 @@ export class AudioEngine {
   nextTrack(): void { if (this.kind === 'file' && this.playlist.length) void this.playIndex((this.playlistIndex + 1) % this.playlist.length); }
   prevTrack(): void { if (this.kind === 'file' && this.playlist.length) void this.playIndex((this.playlistIndex - 1 + this.playlist.length) % this.playlist.length); }
 
-  private setTrack(t: TrackInfo): void { this.track = t; this.onTrackChange(t); }
+  setTrack(t: TrackInfo): void { this.track = t; this.onTrackChange(t); }
 
   async stop(): Promise<void> {
     this.stream?.getTracks().forEach((t) => t.stop());

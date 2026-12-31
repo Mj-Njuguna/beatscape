@@ -15,6 +15,18 @@ A free, open-source music visualiser made for desktops and big screens. Put musi
 
 beatscape has no accounts, no analytics and no server. Audio is analysed in your browser and never leaves your device. Settings and saved looks are kept in your browser's local storage only.
 
+The optional Spotify connection (for song names, see below) talks directly from your browser to Spotify using your own Spotify app. Its sign-in token is stored only in your browser, and **Disconnect** removes it.
+
+## Song names
+
+- **Your own files:** title, artist, album and cover art are read from the file's tags (MP3 and FLAC), falling back to a tidied file name.
+- **System audio from Spotify:** browsers can't see what other apps are playing, so beatscape can ask Spotify instead:
+  1. Create a free app at [developer.spotify.com](https://developer.spotify.com/dashboard) and choose *Web API*.
+  2. Add the Redirect URI shown in **Tune → Song names** (for the live app, `https://mj-njuguna.github.io/beatscape/`).
+  3. Paste the app's Client ID into **Tune → Song names** and press **Connect Spotify**.
+
+  While you capture system audio, the current song, artist and album art then appear on screen.
+
 ## Using it
 
 1. Open the app and pick an audio source.

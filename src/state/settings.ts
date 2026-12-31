@@ -24,6 +24,8 @@ export interface Settings {
   showFps: boolean;
   hideControlsAfter: number;
   sceneParams: Record<string, Record<string, number | boolean>>;
+  /** the person's own Spotify app Client ID (public identifier, not a secret); empty when unused */
+  spotifyClientId: string;
 }
 
 export const DEFAULTS: Settings = {
@@ -44,6 +46,7 @@ export const DEFAULTS: Settings = {
   showFps: false,
   hideControlsAfter: 3,
   sceneParams: {},
+  spotifyClientId: '',
 };
 
 const KEY = 'beatscape.settings.v1';
@@ -92,6 +95,7 @@ export function sanitize(input: unknown): Settings {
     showFps: typeof o.showFps === 'boolean' ? o.showFps : DEFAULTS.showFps,
     hideControlsAfter: range(o.hideControlsAfter, 1, 30, DEFAULTS.hideControlsAfter),
     sceneParams: sp,
+    spotifyClientId: typeof o.spotifyClientId === 'string' && /^[0-9a-f]{32}$/i.test(o.spotifyClientId) ? o.spotifyClientId : '',
   };
 }
 

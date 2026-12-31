@@ -11,10 +11,11 @@ const csp: Plugin = {
       "default-src 'self'",
       "script-src 'self' 'unsafe-eval'",
       "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' data: blob:",
+      // Spotify is only contacted when the person connects it (song names while capturing system audio)
+      "img-src 'self' data: blob: https://i.scdn.co https://*.scdn.co https://*.spotifycdn.com",
       "media-src 'self' blob:",
       "font-src 'self'",
-      "connect-src 'self'",
+      "connect-src 'self' https://accounts.spotify.com https://api.spotify.com",
       "worker-src 'self'",
       "manifest-src 'self'",
       "object-src 'none'",
