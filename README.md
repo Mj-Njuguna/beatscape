@@ -56,7 +56,7 @@ Requires Node.js 20 or newer.
 
 ```bash
 npm install
-npm run dev          # local dev server
+npm run dev          # local dev server at http://127.0.0.1:5173/beatscape/
 npm run check        # lint, type check, unit tests and production build
 npx playwright install chromium
 npm run e2e          # browser smoke tests against a production build

@@ -28,6 +28,8 @@ const csp: Plugin = {
 export default defineConfig({
   base: process.env.BEATSCAPE_BASE ?? '/beatscape/',
   plugins: [csp],
+  // Spotify only redirects to loopback IPs (not "localhost"), and on Windows "localhost" may bind to IPv6 only
+  server: { host: '127.0.0.1', port: 5173 },
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 4000,
