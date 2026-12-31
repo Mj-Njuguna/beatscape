@@ -1,0 +1,38 @@
+/// <reference types="vitest/config" />
+import { defineConfig, type Plugin } from 'vite';
+
+// Content-Security-Policy for production builds only (the dev server needs inline HMR scripts).
+// 'unsafe-eval' is required by the Milkdrop engine, which compiles preset equations at runtime.
+const csp: Plugin = {
+  name: 'beatscape-csp',
+  apply: 'build',
+  transformIndexHtml(html) {
+    const policy = [
+      "default-src 'self'",
+      "script-src 'self' 'unsafe-eval'",
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data: blob:",
+      "media-src 'self' blob:",
+      "font-src 'self'",
+      "connect-src 'self'",
+      "worker-src 'self'",
+      "manifest-src 'self'",
+      "object-src 'none'",
+      "base-uri 'self'",
+    ].join('; ');
+    return html.replace('<head>', `<head>\n    <meta http-equiv="Content-Security-Policy" content="${policy}" />`);
+  },
+};
+
+export default defineConfig({
+  base: process.env.BEATSCAPE_BASE ?? '/beatscape/',
+  plugins: [csp],
+  build: {
+    target: 'es2022',
+    chunkSizeWarningLimit: 4000,
+  },
+  test: {
+    environment: 'happy-dom',
+    include: ['tests/**/*.test.ts'],
+  },
+});

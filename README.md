@@ -1,0 +1,57 @@
+# beatscape
+
+A free, open-source music visualiser made for desktops and big screens. Put music on, open beatscape on a monitor, TV or projector and let it play.
+
+**Live app:** https://mj-njuguna.github.io/beatscape/
+
+- Nine scenes: Halo, Ridgelines, Tunnel, Nebula, Kaleido, Spectrum, Swarm, Scope and Milkdrop (hundreds of classic community presets via [Butterchurn](https://github.com/jberg/butterchurn)).
+- Listens to whatever you choose: system or tab audio (Spotify, YouTube…), a microphone, your own audio files, or a built-in demo beat.
+- Tune everything: colour palettes (or your own colours), glow, speed, sensitivity, smoothing, beat detection and a sync delay for Bluetooth speakers.
+- Saved looks you can export and import as files, automatic scene switching on beats or time, and video clip recording.
+- Works with a keyboard or a TV remote: every control is reachable with the arrow keys, Enter and Back.
+- Installable as an app (PWA) and works offline after the first visit.
+
+## Privacy
+
+beatscape has no accounts, no analytics and no server. Audio is analysed in your browser and never leaves your device. Settings and saved looks are kept in your browser's local storage only.
+
+## Using it
+
+1. Open the app and pick an audio source.
+   - **Capture system audio** (Chrome or Edge on a computer): choose a screen or tab and turn on *Share audio*.
+   - **Use a microphone**: works with any speaker or TV in the room.
+   - **Play your own files**: choose files or drop them anywhere on the page.
+2. Move the mouse or press a key to show the controls. Open **Tune** to change the look.
+3. Press **F** for full screen.
+
+| Key | Action |
+| --- | --- |
+| ← → | Previous or next scene (when controls are hidden) |
+| Enter, ↑ ↓ | Show controls |
+| 1 to 9 | Jump to a scene |
+| [ ] | Previous or next Milkdrop preset |
+| C | Next colours |
+| R | Surprise me |
+| Space | Play or pause |
+| F | Full screen |
+| T | Open or close Tune |
+| H | Hide or show controls |
+| Esc or Back | Close, then hide controls |
+
+## Development
+
+Requires Node.js 20 or newer.
+
+```bash
+npm install
+npm run dev          # local dev server
+npm run check        # lint, type check, unit tests and production build
+npx playwright install chromium
+npm run e2e          # browser smoke tests against a production build
+```
+
+The app is plain TypeScript with Vite and no UI framework. Scenes live in `src/scenes/` and each one is a small class with `resize`, `render` and `dispose`; add yours to `src/scenes/registry.ts`.
+
+## Licence
+
+[MIT](LICENSE). Fonts: Bricolage Grotesque and Atkinson Hyperlegible (SIL Open Font License). Milkdrop rendering by Butterchurn (MIT).
