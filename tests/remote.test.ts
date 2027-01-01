@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emptyFrame } from '../src/audio/analysis';
 import { RemoteGroove, upperBound } from '../src/audio/remote';
-import { parseAnalysis, parseNowPlaying } from '../src/audio/spotify';
+import { controlError, mayControl, parseAnalysis, parseNowPlaying } from '../src/audio/spotify';
 import { sanitizeSession } from '../src/state/session';
 
 /** Runs the groove for `seconds` at 60 fps from song position `from`, counting beats. */
@@ -56,5 +56,22 @@ describe('session kept across reloads', () => {
     expect(sanitizeSession({ screen: 'visual', source: 'spotify', npOpen: true })).toEqual({ screen: 'visual', source: 'spotify', npOpen: true });
     expect(sanitizeSession({ screen: 'x', source: 'radio', npOpen: 'yes' })).toEqual({ screen: 'home', source: null, npOpen: false });
     expect(sanitizeSession(null)).toEqual({ screen: 'home', source: null, npOpen: false });
+  });
+});
+
+describe('Spotify playback controls', () => {
+  it('tells apart the refusals a person can act on', () => {
+    expect(controlError(403, '{"error":{"status":403,"message":"Player command failed: Premium required","reason":"PREMIUM_REQUIRED"}}')).toBe('premium');
+    expect(controlError(401, '{"error":{"status":401,"message":"Permissions missing"}}')).toBe('scope');
+    expect(controlError(403, '{"error":{"message":"Insufficient client scope"}}')).toBe('scope');
+    expect(controlError(404, '{"error":{"reason":"NO_ACTIVE_DEVICE"}}')).toBe('nodevice');
+    expect(controlError(502, '')).toBe('error');
+  });
+  it('knows when the sign-in lacks the control permission', () => {
+    localStorage.setItem('beatscape.spotify.v1', JSON.stringify({ access: 'a', refresh: 'r', expires: Date.now() + 1e6, clientId: 'c' }));
+    expect(mayControl()).toBe(false);
+    localStorage.setItem('beatscape.spotify.v1', JSON.stringify({ access: 'a', refresh: 'r', expires: Date.now() + 1e6, clientId: 'c', scope: 'user-read-playback-state user-modify-playback-state' }));
+    expect(mayControl()).toBe(true);
+    localStorage.removeItem('beatscape.spotify.v1');
   });
 });
