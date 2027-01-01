@@ -30,7 +30,18 @@ function words(el: HTMLElement, text: string): void {
 // a pushpin; pinned, it leans upright and fills with the cover's colour
 const PIN_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path class="head" d="M9 3h6l-1 6 3 3v2H7v-2l3-3z"/><path d="M12 14v7"/></svg>';
 
+// previous, play/pause (two shapes that swap) and next
+const ICONS = {
+  previous: '<svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9.5 12z"/></svg>',
+  next: '<svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l10.5-7z"/></svg>',
+  toggle: '<svg viewBox="0 0 24 24"><path class="play" d="M7 4.5v15L19.5 12z"/><g class="pause"><path d="M6.5 5h4v14h-4zM13.5 5h4v14h-4z"/></g></svg>',
+};
+export type Transport = 'previous' | 'toggle' | 'next';
+
 export class NowPlayingUI {
+  /** a transport button was pressed */
+  onControl: (action: Transport) => void = () => {};
+  private toggles: HTMLButtonElement[] = [];
   /** the compact card: a button that opens the full view, and a pin that keeps the card on screen */
   readonly card: HTMLElement;
   /** called when the card is pinned or unpinned */
@@ -79,13 +90,13 @@ export class NowPlayingUI {
       h('span', { class: 'np-text' }, this.cardTitle, this.cardArtist));
     this.pinBtn = h('button', { class: 'np-pin', 'aria-pressed': 'false', 'aria-label': 'Pin to the screen', title: 'Pin: keep this on screen, even in full screen', on: { click: () => this.setPinned(!this.pinned, true) } });
     this.pinBtn.innerHTML = PIN_ICON; // static markup, no user data
-    this.card = h('div', { class: 'np-card', hidden: true }, this.openBtn, this.pinBtn);
+    this.card = h('div', { class: 'np-card', hidden: true }, this.openBtn, this.transport('np-mini'), this.pinBtn);
     magnetic(this.card, 0.12, 16);
 
     this.minBtn = h('button', { class: 'round np-min', 'aria-label': 'Minimise now playing', on: { click: () => this.close() } },
-      h('span', { class: 'disc', 'aria-hidden': 'true' }), h('span', { class: 'minus', 'aria-hidden': 'true' }));
+      h('span', { class: 'disc', 'aria-hidden': 'true' }), h('span', { class: 'minus', 'aria-hidden': 'true' }, h('span', {}), h('span', {})));
     magnetic(this.minBtn, 0.35);
-    this.stage = h('div', { class: 'np-stage', role: 'dialog', 'aria-label': 'Now playing', 'aria-hidden': 'true', inert: true, on: { dblclick: () => this.close() } },
+    this.stage = h('div', { class: 'np-stage', role: 'dialog', 'aria-label': 'Now playing', 'aria-hidden': 'true', inert: true, on: { dblclick: (e) => { if (!(e.target as Element).closest('button')) this.close(); } } },
       h('div', { class: 'np-wash', 'aria-hidden': 'true' }),
       h('div', { class: 'np-inner' },
         h('header', { class: 'np-top' },
@@ -99,7 +110,8 @@ export class NowPlayingUI {
             h('p', { class: 'np-state' }, h('span', { class: 'dot', 'aria-hidden': 'true' }), this.state),
             this.title,
             h('div', { class: 'np-credits' }, this.artist, this.album),
-            h('div', { class: 'np-progress' }, this.elapsed, h('span', { class: 'np-bar', 'aria-hidden': 'true' }, this.fill), this.length))),
+            h('div', { class: 'np-progress' }, this.elapsed, h('span', { class: 'np-bar', 'aria-hidden': 'true' }, this.fill), this.length),
+            this.transport('np-big'))),
         h('p', { class: 'np-hint' }, 'Double-click anywhere to shrink this view.')));
   }
 
@@ -116,6 +128,45 @@ export class NowPlayingUI {
 
   focusCard(): void { this.openBtn.focus({ preventScroll: true }); }
 
+  /** previous, play/pause and next, in the card's compact size or the full view's large one */
+  private transport(kind: 'np-mini' | 'np-big'): HTMLElement {
+    const btn = (action: Transport, label: string) => {
+      const b = h('button', { class: `np-ctl ${action}`, 'aria-label': label, title: label, 'data-action': action, on: { click: () => this.onControl(action) } });
+      if (kind === 'np-big' && action === 'toggle') b.append(h('span', { class: 'disc', 'aria-hidden': 'true' }));
+      b.insertAdjacentHTML('beforeend', ICONS[action]); // static markup, no user data
+      b.querySelector('svg')!.setAttribute('aria-hidden', 'true');
+      if (action === 'toggle') this.toggles.push(b);
+      if (kind === 'np-big') magnetic(b, 0.3);
+      return b;
+    };
+    return h('div', { class: `np-transport ${kind}`, role: 'group', 'aria-label': 'Playback' },
+      btn('previous', 'Previous song'), btn('toggle', 'Pause'), btn('next', 'Next song'));
+  }
+
+  /** Play/pause state on every control, the spinning records and the status line. */
+  showPlaying(playing: boolean): void {
+    if (this.np) this.np.playing = playing;
+    this.stage.classList.toggle('paused', !playing);
+    this.card.classList.toggle('paused', !playing);
+    for (const b of this.toggles) { b.setAttribute('aria-label', playing ? 'Pause' : 'Play'); b.title = playing ? 'Pause' : 'Play'; }
+    if (this.np) {
+      const where = this.np.device || 'Spotify';
+      this.state.textContent = playing ? `Playing on ${where}` : `Paused on ${where}`;
+    }
+  }
+
+  /** Hides the controls when Spotify will not allow them (no Premium). */
+  setControlsAllowed(allowed: boolean): void {
+    this.card.classList.toggle('no-controls', !allowed);
+    this.stage.classList.toggle('no-controls', !allowed);
+  }
+
+  /** Changing play state locally moves the clock too: keep progress honest until Spotify answers. */
+  syncPosition(): void {
+    const p = this.progress();
+    if (this.np && p) { this.np.progressMs = p.elapsed; this.syncedAt = performance.now(); }
+  }
+
   get isOpen(): boolean { return this.stage.classList.contains('open'); }
   get hasSong(): boolean { return this.np !== null; }
   get paused(): boolean { return !this.np?.playing; }
@@ -130,10 +181,7 @@ export class NowPlayingUI {
       if (this.isOpen) this.close();
       return;
     }
-    const where = np.device || 'Spotify';
-    this.state.textContent = np.playing ? `Playing on ${where}` : `Paused on ${where}`;
-    this.stage.classList.toggle('paused', !np.playing);
-    this.card.classList.toggle('paused', !np.playing);
+    this.showPlaying(np.playing);
     const key = `${np.title}\u0000${np.artist}`;
     if (key === this.key) return;
     this.key = key;

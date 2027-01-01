@@ -12,7 +12,8 @@ import { SettingsStore, type Settings } from './state/settings';
 import { download, h } from './ui/dom';
 import { paletteAccent } from './ui/colour';
 import { countIn } from './ui/motion';
-import { NowPlayingUI } from './ui/nowplaying';
+import { connectWithSaved } from './ui/spotifyform';
+import { NowPlayingUI, type Transport } from './ui/nowplaying';
 import { Panel } from './ui/panel';
 import { Rail } from './ui/rail';
 import { isBackKey, isTyping, keyToDirection, moveFocus } from './ui/spatial';
@@ -103,6 +104,7 @@ export class App {
       this.showChrome();
     };
     this.np.setPinned(this.store.value.pinNowPlaying);
+    this.np.onControl = (action) => void this.spotifyControl(action);
     this.np.onPin = (pinned) => {
       this.store.update({ pinNowPlaying: pinned });
       this.toast(pinned ? 'Pinned. The song stays on screen, even in full screen.' : 'Unpinned. The song hides with the controls.');
@@ -135,6 +137,42 @@ export class App {
       if (msg) this.toast(msg);
       this.restoreSession();
     });
+  }
+
+  // ---------------------------------------------------------------- Spotify controls
+  /**
+   * Play, pause and skip on whichever device Spotify is playing on. Play/pause changes on screen at
+   * once and is put back if Spotify refuses; Spotify is asked again shortly after to confirm.
+   */
+  private async spotifyControl(action: Transport): Promise<void> {
+    if (!this.np.hasSong) return;
+    const wasPlaying = !this.np.paused;
+    const act = action === 'toggle' ? (wasPlaying ? 'pause' : 'play') : action;
+    const setPlaying = (playing: boolean) => {
+      this.np.syncPosition();
+      this.np.showPlaying(playing);
+      if (this.engine.kind === 'spotify') { this.groove.playing = playing; this.rail.setPaused(!playing); }
+    };
+    if (act === 'play' || act === 'pause') setPlaying(act === 'play');
+    const result = await spotify.control(act);
+    if (result === 'ok') {
+      clearTimeout(this.spotifyTimer);
+      this.spotifyTimer = window.setTimeout(() => this.pollSpotify(), act === 'next' || act === 'previous' ? 450 : 900);
+      return;
+    }
+    if (act === 'play' || act === 'pause') setPlaying(wasPlaying);
+    if (result === 'scope') {
+      // sign-ins from before the controls existed lack the permission: ask Spotify for it once
+      this.toast('Spotify needs your permission for beatscape to play, pause and skip. Opening Spotify…');
+      window.setTimeout(() => { connectWithSaved(this.store).then((ok) => { if (!ok) this.togglePanel('songs'); }).catch(() => this.togglePanel('songs')); }, 1600);
+    } else if (result === 'premium') {
+      this.np.setControlsAllowed(false);
+      this.toast('Spotify only allows playing, pausing and skipping from other apps with Premium.');
+    } else if (result === 'nodevice') {
+      this.toast('Spotify has no active device right now. Start playing on one first.');
+    } else {
+      this.toast('Spotify did not answer. Try again in a moment.');
+    }
   }
 
   // ---------------------------------------------------------------- screens and reloads
@@ -226,6 +264,11 @@ export class App {
     // while Spotify is answering for system/mic capture, its song info wins over the generic source label
     if (this.spotifyKey && this.spotifyLive) return;
     this.track.show(t, !this.reducedMotion);
+  }
+
+  /** Space and the media keys control Spotify while it is the one saying what plays. */
+  private get spotifyControlsKeys(): boolean {
+    return this.np.hasSong && this.spotifyLive;
   }
 
   /** Sources whose song info can come from Spotify: capture, the microphone, and following Spotify. */
@@ -499,12 +542,13 @@ export class App {
       case ' ':
         if (document.activeElement instanceof HTMLButtonElement) return;
         e.preventDefault();
+        if (this.spotifyControlsKeys) { void this.spotifyControl('toggle'); break; }
         this.engine.togglePlay();
         this.rail.setPaused(this.engine.paused);
         break;
-      case 'mediaplaypause': this.engine.togglePlay(); this.rail.setPaused(this.engine.paused); break;
-      case 'mediatracknext': this.engine.nextTrack(); break;
-      case 'mediatrackprevious': this.engine.prevTrack(); break;
+      case 'mediaplaypause': if (this.spotifyControlsKeys) void this.spotifyControl('toggle'); else { this.engine.togglePlay(); this.rail.setPaused(this.engine.paused); } break;
+      case 'mediatracknext': if (this.spotifyControlsKeys) void this.spotifyControl('next'); else this.engine.nextTrack(); break;
+      case 'mediatrackprevious': if (this.spotifyControlsKeys) void this.spotifyControl('previous'); else this.engine.prevTrack(); break;
       default: return;
     }
   }

@@ -29,11 +29,12 @@ export interface Analysis {
   segLoud: Float32Array;
 }
 
-interface Tokens { access: string; refresh: string; expires: number; clientId: string }
+interface Tokens { access: string; refresh: string; expires: number; clientId: string; /** scopes granted; missing on older sign-ins */ scope?: string }
 
 const TOKENS_KEY = 'beatscape.spotify.v1';
 const PKCE_KEY = 'beatscape.spotify.pkce';
-const SCOPES = 'user-read-currently-playing user-read-playback-state';
+// reading what plays, and (with Premium) play, pause and skip from beatscape's controls
+const SCOPES = 'user-read-currently-playing user-read-playback-state user-modify-playback-state';
 
 /** The address Spotify sends people back to. Must be added to the Spotify app's Redirect URIs. */
 export function redirectUri(): string {
@@ -80,7 +81,7 @@ export async function connect(clientId: string): Promise<void> {
   location.href = `https://accounts.spotify.com/authorize?${q}`;
 }
 
-async function tokenRequest(body: Record<string, string>): Promise<{ access_token: string; refresh_token?: string; expires_in: number }> {
+async function tokenRequest(body: Record<string, string>): Promise<{ access_token: string; refresh_token?: string; expires_in: number; scope?: string }> {
   const res = await fetch('https://accounts.spotify.com/api/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -103,7 +104,7 @@ export async function completeSignIn(): Promise<string | null> {
   if (pkce.state !== state) return 'Spotify sign-in did not match. Try connecting again.';
   try {
     const t = await tokenRequest({ grant_type: 'authorization_code', code: code!, redirect_uri: redirectUri(), client_id: pkce.clientId, code_verifier: pkce.verifier });
-    save({ access: t.access_token, refresh: t.refresh_token ?? '', expires: Date.now() + t.expires_in * 1000, clientId: pkce.clientId });
+    save({ access: t.access_token, refresh: t.refresh_token ?? '', expires: Date.now() + t.expires_in * 1000, clientId: pkce.clientId, scope: t.scope ?? '' });
     return 'Spotify connected.';
   } catch (e) {
     return e instanceof Error ? e.message : 'Spotify sign-in failed.';
@@ -116,7 +117,7 @@ async function accessToken(): Promise<string | null> {
   if (Date.now() < t.expires - 60_000) return t.access;
   try {
     const r = await tokenRequest({ grant_type: 'refresh_token', refresh_token: t.refresh, client_id: t.clientId });
-    const next = { ...t, access: r.access_token, refresh: r.refresh_token ?? t.refresh, expires: Date.now() + r.expires_in * 1000 };
+    const next = { ...t, access: r.access_token, refresh: r.refresh_token ?? t.refresh, expires: Date.now() + r.expires_in * 1000, scope: r.scope ?? t.scope };
     save(next);
     return next.access;
   } catch {
@@ -188,4 +189,35 @@ export async function fetchNowPlaying(): Promise<NowPlaying | null> {
   const res = await fetch('https://api.spotify.com/v1/me/player?additional_types=episode', { headers: { Authorization: `Bearer ${token}` } });
   if (res.status === 204 || !res.ok) return null;
   return parseNowPlaying(await res.json());
+}
+
+export type ControlAction = 'play' | 'pause' | 'next' | 'previous';
+/** `scope`: the sign-in predates the control permission; `premium`: Spotify allows control only with Premium. */
+export type ControlResult = 'ok' | 'scope' | 'premium' | 'nodevice' | 'error';
+
+/** False when the saved sign-in was made without the permission to control playback. */
+export function mayControl(): boolean {
+  const scope = load()?.scope;
+  return scope === undefined || scope === '' ? false : scope.includes('user-modify-playback-state');
+}
+
+/** Play, pause or skip on whichever device Spotify is playing on. */
+export async function control(action: ControlAction): Promise<ControlResult> {
+  if (!mayControl()) return 'scope';
+  const token = await accessToken();
+  if (!token) return 'scope';
+  const method = action === 'play' || action === 'pause' ? 'PUT' : 'POST';
+  try {
+    const res = await fetch(`https://api.spotify.com/v1/me/player/${action}`, { method, headers: { Authorization: `Bearer ${token}` } });
+    if (res.ok) return 'ok';
+    return controlError(res.status, await res.text().catch(() => ''));
+  } catch { return 'error'; }
+}
+
+/** Sorts Spotify's refusals into what the person can do about them. */
+export function controlError(status: number, body: string): ControlResult {
+  if (/PREMIUM_REQUIRED|premium/i.test(body)) return 'premium';
+  if (status === 401 || /scope/i.test(body)) return 'scope';
+  if (status === 404 || /NO_ACTIVE_DEVICE/i.test(body)) return 'nodevice';
+  return 'error';
 }

@@ -210,7 +210,7 @@ body.chrome-hidden .track { translate: 0 6.6rem; }
 .record .label, .np-label { position: absolute; left: 33%; top: 33%; width: 34%; height: 34%; border-radius: 50%; object-fit: cover; }
 .track.has-art .record { translate: 36% 0; }
 .track.swap-out .record { translate: 0 0; transition-duration: 300ms; transition-delay: 0s; }
-.track.paused .record, .np-stage.paused .np-vinyl, .np-card.paused .np-cover { animation-play-state: paused; }
+.track.paused .record, .np-card.paused .np-cover { animation-play-state: paused; }
 @keyframes spin { to { rotate: 360deg; } }
 
 .track .text { min-width: 0; padding-bottom: 0.2rem; }
@@ -252,7 +252,7 @@ body.chrome-hidden .track { translate: 0 6.6rem; }
 .np-card {
   --np-tint: var(--accent);
   position: fixed; top: 1.6rem; right: 4vw; z-index: 22;
-  display: flex; align-items: center; gap: 0.85rem; max-width: min(25rem, 60vw);
+  display: flex; align-items: center; gap: 0.85rem; max-width: min(34rem, 72vw);
   padding: 0.4rem 1.3rem 0.4rem 0.4rem; border-radius: 99rem; border: 1px solid var(--line);
   background: rgba(23, 20, 38, 0.74); backdrop-filter: blur(16px); color: var(--moon); text-align: left;
   opacity: 0; transform: translateY(-1.4rem) scale(0.96); pointer-events: none;
@@ -312,7 +312,11 @@ body.chrome-hidden .np-card.shown { opacity: 0; transform: translateY(-1.4rem) s
 .np-bar { position: relative; height: 3px; border-radius: 2px; background: rgba(242, 238, 251, 0.16); overflow: hidden; }
 .np-fill { position: absolute; inset: 0; background: var(--np-tint); transform-origin: left; transform: scaleX(0); transition: background 900ms ease; }
 .np-hint { margin: 0; color: var(--haze); font-size: 0.75rem; opacity: 0.75; }
-.np-min .minus { width: 1.1rem; height: 2px; border-radius: 1px; background: currentColor; }
+/* the minimise bar is two bars lying on each other; on hover they swing apart into an X */
+.np-min .minus { position: relative; width: 1.15rem; height: 2px; }
+.np-min .minus > span { position: absolute; inset: 0; border-radius: 1px; background: currentColor; transition: transform var(--t-med) var(--ease-out-expo); }
+.np-min:is(:hover, :focus-visible) .minus > span:first-child { transform: rotate(45deg); }
+.np-min:is(:hover, :focus-visible) .minus > span:last-child { transform: rotate(-45deg); }
 /* entrance, replayed for every new song: the art lands, the record rolls out, the title rises word by word */
 @keyframes peek { from { translate: 0 0; } }
 .np-stage.intro .np-top { animation: rise 800ms var(--ease-out-expo) 250ms both; }
@@ -322,8 +326,10 @@ body.chrome-hidden .np-card.shown { opacity: 0; transform: translateY(-1.4rem) s
 .np-stage.intro .np-song .w > span { animation: mask-up var(--t-reveal) var(--ease-out-expo) both; animation-delay: calc(480ms + var(--i, 0) * 60ms); }
 .np-stage.intro .np-credits { animation: rise 800ms var(--ease-out-expo) 650ms both; }
 .np-stage.intro .np-progress { animation: rise 800ms var(--ease-out-expo) 750ms both; }
+.np-stage.intro .np-big { animation: rise 800ms var(--ease-out-expo) 850ms both; }
 .np-stage.intro .np-hint { animation: rise 800ms var(--ease-out-expo) 1100ms both; }
-.np-stage.paused .np-vinyl { animation-play-state: paused; }
+/* paused: the record stops turning, but still rolls out from behind the cover (spin, then peek) */
+.np-stage.paused .np-vinyl { animation-play-state: paused, running; }
 body.np-open .track { opacity: 0 !important; }
 
 /* ---------- Spotify card: open button + pin ---------- */
@@ -367,6 +373,44 @@ body.chrome-hidden .np-card.pinned:hover .np-pin { opacity: 1; }
 }
 .resume .dot { background: var(--accent); animation: breathe 1.6s var(--ease-in-out-quart) infinite; }
 @keyframes breathe { 50% { scale: 1.7; opacity: 0.55; } }
+
+/* ---------- Spotify transport: previous, play/pause, next ---------- */
+.np-transport { display: flex; align-items: center; }
+.no-controls .np-transport { display: none; }
+.np-ctl {
+  position: relative; isolation: isolate; overflow: hidden; flex: none;
+  display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--moon);
+  transition: color var(--t-micro) ease, background var(--t-micro) ease, border-color var(--t-micro) ease, scale var(--t-micro) var(--ease-out-expo),
+    translate var(--mag-d, 900ms) var(--mag-e, var(--ease-elastic));
+}
+.np-ctl svg { position: relative; width: 42%; height: 42%; fill: currentColor; overflow: visible; }
+.np-ctl:active { scale: 0.9; }
+.np-ctl:focus-visible { border-radius: 50%; }
+/* play and pause trade places: the one not needed shrinks away */
+.np-ctl.toggle .play, .np-ctl.toggle .pause { transform-box: fill-box; transform-origin: center; transition: opacity 220ms ease, transform var(--t-med) var(--ease-out-expo); }
+.np-ctl.toggle .play { opacity: 0; transform: scale(0.5) rotate(-90deg); }
+.paused .np-ctl.toggle .play { opacity: 1; transform: none; }
+.paused .np-ctl.toggle .pause { opacity: 0; transform: scale(0.5) rotate(90deg); }
+.np-ctl.previous:hover svg { animation: nudge-l 420ms var(--ease-out-expo); }
+.np-ctl.next:hover svg { animation: nudge-r 420ms var(--ease-out-expo); }
+@keyframes nudge-l { 40% { transform: translateX(-3px); } }
+@keyframes nudge-r { 40% { transform: translateX(3px); } }
+
+/* compact, on the card: collapses away when the card is pinned over full screen, back on hover */
+.np-mini { gap: 0.1rem; max-width: 9rem; overflow: hidden; transition: max-width var(--t-med) var(--ease-out-expo), opacity var(--t-micro) ease; }
+.np-mini .np-ctl { width: 2.3rem; height: 2.3rem; }
+.np-mini .np-ctl.toggle { width: 2.6rem; height: 2.6rem; }
+.np-mini .np-ctl:hover { background: rgba(242, 238, 251, 0.1); }
+body.chrome-hidden .np-card.pinned .np-mini { max-width: 0; opacity: 0; }
+body.chrome-hidden .np-card.pinned:hover .np-mini { max-width: 9rem; opacity: 1; }
+
+/* large, in the full view: the play button is filled with the cover's colour */
+.np-big { gap: 1.1rem; margin-top: 2rem; }
+.np-big .np-ctl { width: 3.5rem; height: 3.5rem; border: 1px solid var(--line); }
+.np-big .np-ctl:hover { border-color: var(--line-strong); }
+.np-big .np-ctl.toggle { width: 4.8rem; height: 4.8rem; background: var(--np-tint); border-color: var(--np-tint); color: var(--night); }
+.np-big .np-ctl.toggle .disc { background: var(--moon); }
+.np-big .np-ctl.toggle:is(:hover, :focus-visible) .disc { translate: 0 0; }
 
 /* ---------- full-screen icon: four corners swing half a turn between expand and collapse ---------- */
 .fs-icon { display: inline-grid; width: 1rem; height: 1rem; }
