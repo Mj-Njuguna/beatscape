@@ -92,7 +92,7 @@ export class App {
       this.showChrome();
     };
     this.applyAccent(this.store.value);
-    root.append(this.stage, this.track.el, this.hud, this.panel.el, this.start.el, this.toastEl, this.fpsEl, this.dropEl);
+    root.append(this.stage, this.track.el, this.hud, this.panel.el, this.start.back, this.start.el, this.toastEl, this.fpsEl, this.dropEl);
 
     this.engine.onTrackChange = (t) => this.showTrack(t);
     this.engine.onSourceEnded = (m) => { this.rail.setSource(null); this.start.show(false); this.start.showError(m); };
@@ -239,7 +239,7 @@ export class App {
   private onSettings(s: Readonly<Settings>, changed: (keyof Settings)[]): void {
     this.applyTuning(s);
     if (changed.includes('palette') || changed.includes('customPalette')) this.applyAccent(s);
-    if (changed.includes('beatKick') && !s.beatKick) { this.kick = 0; this.stage.style.transform = ''; }
+    if (changed.includes('beatKick') && !s.beatKick) { this.kick = 0; this.stage.style.removeProperty('--kick'); }
     if (changed.includes('scene') && s.scene !== this.sceneDef.id) void this.setScene(s.scene, true);
     if (changed.includes('quality')) { this.autoScale = 1; this.resize(); }
     if (changed.includes('showFps')) this.fpsEl.hidden = !s.showFps;
@@ -442,7 +442,8 @@ export class App {
     const sec = t / 1000;
     f.dt = Math.min(0.1, sec - f.t || 0.016);
     f.t = sec;
-    for (let i = 0; i < f.bands.length; i++) f.bands[i] = 0.18 + 0.14 * Math.sin(sec * 0.9 + i * 0.35) * Math.sin(sec * 0.37 + i * 0.11);
+    // a swell that travels from the bass to the treble, so the wordmark's letters ripple left to right
+    for (let i = 0; i < f.bands.length; i++) f.bands[i] = 0.2 + 0.22 * Math.max(0, Math.sin(sec * 1.7 - i * 0.16)) + 0.05 * Math.sin(sec * 0.37 + i * 0.11);
     for (let i = 0; i < f.wave.length; i++) { f.wave[i] = 0.15 * Math.sin(i * 0.05 + sec * 3); f.waveR[i] = 0.15 * Math.cos(i * 0.07 + sec * 2); }
     f.bass = 0.25 + 0.1 * Math.sin(sec * 1.1); f.mid = 0.2; f.treble = 0.15; f.energy = 0.25; f.beat = false; f.pulse = 0;
     return f;
@@ -487,8 +488,25 @@ export class App {
     const before = this.kick;
     this.kick = Math.max(this.kick * Math.exp(-f.dt * 9), f.beat ? 1 : 0);
     if (Math.abs(this.kick - before) > 0.002 || (this.kick < 0.002 && before >= 0.002)) {
-      this.stage.style.transform = this.kick < 0.002 ? '' : `scale(${(1 + 0.022 * this.kick).toFixed(4)})`;
+      // on the canvases (their own `scale`), so it never fights the stage's glide behind the wordmark
+      this.stage.style.setProperty('--kick', this.kick < 0.002 ? '1' : (1 + 0.022 * this.kick).toFixed(4));
     }
+  }
+
+  /**
+   * While the start screen is up the stage glides so the scene's centre sits behind the wordmark
+   * (which is a window onto it), enlarged so it fills the word; as the curtain lifts it glides back into place.
+   */
+  private heroFocus = '';
+  private updateHeroFocus(): void {
+    let next = '';
+    if (this.start.visible) {
+      const r = this.start.wordmark.getBoundingClientRect();
+      const dx = r.left + r.width / 2 - this.size.w / 2;
+      const dy = r.top + r.height / 2 - this.size.h / 2;
+      next = `translate(${Math.round(dx)}px, ${Math.round(dy)}px) scale(1.6)`;
+    }
+    if (next !== this.heroFocus) { this.heroFocus = next; this.stage.style.transform = next; }
   }
 
   private updateNowPlaying(f: AudioFrame): void {
@@ -503,9 +521,8 @@ export class App {
     this.track.setVisible(show);
     if (show && !this.reducedMotion) this.track.breathe(f.bass, f.pulse);
     if (!this.chromeHidden && this.engine.kind !== null && !this.reducedMotion) this.rail.pulse(f.pulse);
-    if (this.start.visible && !this.reducedMotion) {
-      this.start.wordmark.style.fontStretch = `${(80 + 20 * Math.min(1, f.bass * 1.6)).toFixed(1)}%`;
-    }
+    this.start.frame(f.bands, f.pulse, !this.reducedMotion);
+    this.updateHeroFocus();
   }
 
   private updateCycle(f: AudioFrame, s: Readonly<Settings>): void {
