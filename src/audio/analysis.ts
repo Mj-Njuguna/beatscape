@@ -25,12 +25,23 @@ export interface AudioFrame {
   bpm: number | null;
   /** false while nothing is playing */
   active: boolean;
+  /** drum envelopes 0..1: jump on each hit, then fade (kick slowest, hats fastest) */
+  kick: number;
+  snare: number;
+  hat: number;
+  /** 0..1 through the current beat (0 on the beat); 0 while the beat clock is not locked */
+  phase: number;
+  /** position in the bar, 0 = downbeat .. 3 */
+  barBeat: number;
+  /** the beat clock has locked onto the music's tempo */
+  locked: boolean;
 }
 
 export function emptyFrame(waveSize = 1024): AudioFrame {
   return {
     t: 0, dt: 0, bands: new Float32Array(N_BANDS), wave: new Float32Array(waveSize), waveR: new Float32Array(waveSize),
     bass: 0, mid: 0, treble: 0, energy: 0, beat: false, pulse: 0, bpm: null, active: false,
+    kick: 0, snare: 0, hat: 0, phase: 0, barBeat: 0, locked: false,
   };
 }
 

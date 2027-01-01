@@ -24,7 +24,7 @@ class Spectrum extends Canvas2DScene {
       const x = i * bw + gap / 2;
       const t = k / n;
       const grad = g.createLinearGradient(0, mid - bh, 0, mid);
-      grad.addColorStop(0, css(rc.palette, 0.55 + t * 0.45, 1, f.pulse * 0.3));
+      grad.addColorStop(0, css(rc.palette, 0.55 + t * 0.45, 1, f.kick * 0.25 + f.hat * t * 0.3));
       grad.addColorStop(1, css(rc.palette, 0.2 + t * 0.4, 0.95));
       g.fillStyle = grad;
       g.fillRect(x, mid - bh, Math.max(1, bw - gap), bh);

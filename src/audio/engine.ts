@@ -1,9 +1,10 @@
 ﻿import {
-  AutoGain, BeatDetector, BpmEstimator, N_BANDS, average, bandsFromDb, emptyFrame, makeBandMap, smoothInto,
+  AutoGain, N_BANDS, average, bandsFromDb, emptyFrame, makeBandMap, smoothInto,
   type AudioFrame,
 } from './analysis';
 import type { RemoteGroove } from './remote';
 import { DemoBeat } from './demo';
+import { Rhythm } from './rhythm';
 import { readFileTags, titleFromFileName } from './metadata';
 
 /** `spotify`: follow Spotify playing on any device; no audio reaches the browser (see RemoteGroove). */
@@ -27,6 +28,7 @@ export interface EngineTuning {
 }
 
 const FFT_SIZE = 4096;
+const ONSET_FFT = 1024;
 const WAVE_SIZE = 1024;
 
 /** Thrown with a message written for the person using the app. */
@@ -45,8 +47,11 @@ export class AudioEngine {
   private norm = new Float32Array(N_BANDS);
   private gains: AutoGain[] = Array.from({ length: N_BANDS }, () => new AutoGain(0.9975));
   private globalGain = new AutoGain(0.998);
-  private beats = new BeatDetector();
-  private bpm = new BpmEstimator();
+  /** a small, fast FFT just for drum onsets: attacks stay sharp */
+  private onsetAnalyser: AnalyserNode;
+  private onsetDb: Float32Array<ArrayBuffer>;
+  private rhythm: Rhythm;
+  private lastKickT = -Infinity;
   private frame: AudioFrame = emptyFrame(WAVE_SIZE);
   private start = performance.now();
   private lastT = 0;
@@ -83,6 +88,10 @@ export class AudioEngine {
     split.connect(this.analyserL, 0);
     split.connect(this.analyserR, 1);
     this.input.connect(this.mono);
+    this.onsetAnalyser = this.makeAnalyser(ONSET_FFT);
+    this.input.connect(this.onsetAnalyser);
+    this.onsetDb = new Float32Array(this.onsetAnalyser.frequencyBinCount);
+    this.rhythm = new Rhythm(this.ctx.sampleRate, ONSET_FFT);
     this.bandMap = makeBandMap(this.ctx.sampleRate, FFT_SIZE);
     this.db = new Float32Array(this.mono.frequencyBinCount);
     this.player = new Audio();
@@ -246,7 +255,17 @@ export class AudioEngine {
     if (this.playerNode) { this.player.pause(); this.playerNode.disconnect(); }
     try { this.input.disconnect(this.ctx.destination); } catch { /* not connected */ }
     this.kind = null;
-    this.beats.reset(); this.bpm.reset();
+    this.rhythm.reset();
+    this.lastKickT = -Infinity;
+  }
+
+  /**
+   * How late the speakers play what this page renders, in ms (the browser's own figure; Bluetooth
+   * adds the most). Only meaningful for sources played here: your files and the demo.
+   */
+  get outputLatencyMs(): number {
+    const c = this.ctx as AudioContext & { outputLatency?: number };
+    return Math.round(((c.outputLatency ?? 0) + (c.baseLatency ?? 0)) * 1000);
   }
 
   /** Taps the mixed input for recording. */
@@ -296,10 +315,21 @@ export class AudioEngine {
     this.energyS += (loud - this.energyS) * k;
     f.bass = this.bassS; f.mid = this.midS; f.treble = this.trebleS; f.energy = this.energyS;
 
-    this.beats.sensitivity = beatSensitivity;
-    f.beat = this.beats.step(this.raw, t);
-    if (f.beat) { this.bpm.addBeat(t); f.pulse = 1; } else f.pulse = Math.max(0, f.pulse - f.dt * 3.2);
-    f.bpm = this.bpm.bpm;
+    // drums and the beat clock
+    this.onsetAnalyser.getFloatFrequencyData(this.onsetDb);
+    const r = this.rhythm.step(this.onsetDb, t, beatSensitivity);
+    const fade = (v: number, rate: number) => v * Math.exp(-f.dt * rate);
+    f.kick = Math.max(fade(f.kick, 9), r.kick ? Math.min(1, 0.55 + 0.15 * r.kickRatio) : 0);
+    f.snare = Math.max(fade(f.snare, 11), r.snare ? Math.min(1, 0.55 + 0.15 * r.snareRatio) : 0);
+    f.hat = Math.max(fade(f.hat, 18), r.hat ? Math.min(1, 0.5 + 0.15 * r.hatRatio) : 0);
+    if (r.kick) this.lastKickT = t;
+    // locked: beats come from the clock, on the grid; until then, from the drums themselves
+    f.beat = r.tick.locked ? r.tick.beat : r.kick || (r.snare && t - this.lastKickT > 0.6);
+    f.pulse = f.beat ? 1 : f.pulse * Math.exp(-f.dt * 5);
+    f.phase = r.tick.phase;
+    f.barBeat = r.tick.barBeat;
+    f.locked = r.tick.locked;
+    f.bpm = r.tick.bpm;
 
     this.silentFor = total > 1e-5 ? 0 : this.silentFor + f.dt;
     f.active = this.kind !== null && this.silentFor < 1.5;

@@ -18,6 +18,10 @@ uniform float uMid;
 uniform float uTreble;
 uniform float uEnergy;
 uniform float uPulse;
+uniform float uKick;
+uniform float uSnare;
+uniform float uHat;
+uniform float uPhase;
 uniform float uGlow;
 uniform float uBands[64];
 uniform vec3 uPal[5];
@@ -81,7 +85,7 @@ export class ShaderScene implements Scene {
     const a = gl.getAttribLocation(this.prog, 'aPos');
     gl.enableVertexAttribArray(a);
     gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
-    for (const u of ['uRes', 'uTime', 'uBass', 'uMid', 'uTreble', 'uEnergy', 'uPulse', 'uGlow', 'uBands', 'uPal', 'uBg', 'uP1', 'uP2', 'uP3']) {
+    for (const u of ['uRes', 'uTime', 'uBass', 'uMid', 'uTreble', 'uEnergy', 'uPulse', 'uKick', 'uSnare', 'uHat', 'uPhase', 'uGlow', 'uBands', 'uPal', 'uBg', 'uP1', 'uP2', 'uP3']) {
       this.loc[u] = gl.getUniformLocation(this.prog, u);
     }
   }
@@ -111,7 +115,8 @@ export class ShaderScene implements Scene {
 
   render(f: AudioFrame, rc: RenderContext): void {
     const gl = this.gl;
-    this.time += f.dt * (0.25 + rc.speed * 1.5) * (0.6 + f.energy * 0.8);
+    // motion surges on each kick, so the flow itself keeps time with the drums
+    this.time += f.dt * (0.25 + rc.speed * 1.5) * (0.6 + f.energy * 0.8) * (1 + 1.4 * f.kick);
     this.bands.set(f.bands);
     rc.palette.rgb.forEach((c, i) => this.pal.set(c, i * 3));
     const L = this.loc;
@@ -122,6 +127,10 @@ export class ShaderScene implements Scene {
     gl.uniform1f(L.uTreble, f.treble);
     gl.uniform1f(L.uEnergy, f.energy);
     gl.uniform1f(L.uPulse, f.pulse);
+    gl.uniform1f(L.uKick, f.kick);
+    gl.uniform1f(L.uSnare, f.snare);
+    gl.uniform1f(L.uHat, f.hat);
+    gl.uniform1f(L.uPhase, f.phase);
     gl.uniform1f(L.uGlow, rc.glow);
     gl.uniform1fv(L.uBands, this.bands);
     gl.uniform3fv(L.uPal, this.pal);
