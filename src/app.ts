@@ -7,6 +7,7 @@ import { paramValues, type Scene, type SceneDef } from './scenes/types';
 import { loadPresets } from './state/presets';
 import { SettingsStore, type Settings } from './state/settings';
 import { download, h } from './ui/dom';
+import { countIn, cursorDot } from './ui/motion';
 import { Panel } from './ui/panel';
 import { Rail } from './ui/rail';
 import { isBackKey, isTyping, keyToDirection, moveFocus } from './ui/spatial';
@@ -38,7 +39,7 @@ export class App {
   private spotifyKey = '';
   private toastEl = h('div', { class: 'toast gone', role: 'status' });
   private fpsEl = h('div', { class: 'fps', hidden: true });
-  private dropEl = h('div', { class: 'drop', hidden: true }, 'Drop audio files to play them');
+  private dropEl = h('div', { class: 'drop', hidden: true }, h('span', {}, h('span', { class: 'dot' }), 'Drop audio files to play them'));
 
   private chromeTimer = 0;
   private toastTimer = 0;
@@ -55,7 +56,10 @@ export class App {
   private reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   constructor(root: HTMLElement) {
-    this.start = new StartScreen((k, f) => this.chooseSource(k, f), () => { this.start.hide(); this.showChrome(); });
+    // the count-in (first visit per session) lifts away just as the start screen's entrance begins
+    const lift = countIn();
+    this.start = new StartScreen((k, f) => this.chooseSource(k, f), () => { this.start.hide(); this.showChrome(); }, lift ? lift + 200 : 80);
+    cursorDot();
     this.rail = new Rail({
       chooseScene: (id) => this.setScene(id, true),
       changeSource: () => { this.panel.hide(); this.start.show(this.engine.kind !== null); },
@@ -325,7 +329,10 @@ export class App {
       return;
     }
     if (!layer && e.key === 'Enter') { e.preventDefault(); this.showChrome(); this.rail.focusActiveScene(); return; }
-    if (this.start.visible) return;
+    if (this.start.visible) {
+      if (/^[1-4]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey && this.start.pick(Number(e.key))) e.preventDefault();
+      return;
+    }
 
     const k = e.key.toLowerCase();
     if (/^[1-9]$/.test(e.key) && !e.ctrlKey && !e.metaKey) { const s = SCENES[Number(e.key) - 1]; if (s) void this.setScene(s.id, true); return; }
@@ -438,6 +445,7 @@ export class App {
       (s.trackDisplay === 'always' || (s.trackDisplay === 'change' && (sinceChange < 9000 || !this.chromeHidden)));
     this.track.setVisible(show);
     if (show && !this.reducedMotion) this.track.breathe(f.bass, f.pulse);
+    if (!this.chromeHidden && this.engine.kind !== null && !this.reducedMotion) this.rail.pulse(f.pulse);
     if (this.start.visible && !this.reducedMotion) {
       this.start.wordmark.style.fontStretch = `${(80 + 20 * Math.min(1, f.bass * 1.6)).toFixed(1)}%`;
     }

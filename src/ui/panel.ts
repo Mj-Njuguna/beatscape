@@ -5,6 +5,7 @@ import { paramValues, type ParamDef } from '../scenes/types';
 import { exportPresets, importPresets, lookOf, mergePresets, upsertPreset, savePresets, type Preset } from '../state/presets';
 import type { AutoCycle, Quality, Settings, SettingsStore, TrackDisplay } from '../state/settings';
 import { clear, download, h } from './dom';
+import { magnetic } from './motion';
 
 export interface PanelActions {
   randomise(): void;
@@ -33,11 +34,16 @@ export class Panel {
   constructor(private store: SettingsStore, presets: Preset[], private a: PanelActions) {
     this.presets = presets;
     this.body = h('div');
-    this.el = h('aside', { class: 'panel', inert: true, 'aria-hidden': 'true', 'aria-label': 'Tune', role: 'dialog' },
-      h('header', {},
-        h('h1', {}, 'Tune'),
-        h('button', { class: 'btn', on: { click: () => a.close() } }, 'Done')),
-      this.body);
+    const close = h('button', { class: 'round close', 'aria-label': 'Close Tune', on: { click: () => a.close() } },
+      h('span', { class: 'disc', 'aria-hidden': 'true' }), h('span', { class: 'bars', 'aria-hidden': 'true' }));
+    magnetic(close, 0.35);
+    // a still, full-screen layer: only the sheet moves; its leading edge bulges while it travels
+    this.el = h('div', { class: 'tune', inert: true, 'aria-hidden': 'true' },
+      h('div', { class: 'scrim', on: { click: () => a.close() } }),
+      h('aside', { class: 'panel', 'aria-label': 'Tune', role: 'dialog' },
+        h('span', { class: 'bulge', 'aria-hidden': 'true' }),
+        h('div', { class: 'panel-scroll' }, h('header', {}, h('h1', {}, 'Tune')), this.body),
+        close));
     store.subscribe((_s, changed) => {
       if (!this.open) return;
       // rebuild only when something outside a slider drag changed (keeps focus stable while sliding)
@@ -51,7 +57,7 @@ export class Panel {
     this.render();
     this.el.classList.add('open'); this.el.inert = false; this.el.removeAttribute('aria-hidden');
     const target = focusSection ? this.el.querySelector<HTMLElement>(`[data-section="${focusSection}"]`) : null;
-    (target ?? this.el.querySelector<HTMLElement>('input, button.switch, button.choice, button.swatch'))?.focus();
+    (target ?? this.el.querySelector<HTMLElement>('.panel-scroll :is(input, button.switch, button.choice, button.swatch)'))?.focus({ preventScroll: true });
     target?.scrollIntoView({ block: 'start' });
   }
 
@@ -241,6 +247,7 @@ export class Panel {
     const rows: [string, string][] = [
       ['← →', 'Previous or next scene (when controls are hidden)'],
       ['Enter, ↑ ↓', 'Show controls'],
+      ['1 to 4', 'Pick a source on the start screen'],
       ['1 to 9', 'Jump to a scene'],
       ['[ ]', 'Previous or next Milkdrop preset'],
       ['C', 'Next colours'],

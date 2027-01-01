@@ -40,6 +40,7 @@ The optional Spotify connection (for song names, see below) talks directly from 
 | --- | --- |
 | ← → | Previous or next scene (when controls are hidden) |
 | Enter, ↑ ↓ | Show controls |
+| 1 to 4 | Pick a source (on the start screen) |
 | 1 to 9 | Jump to a scene |
 | [ ] | Previous or next Milkdrop preset |
 | C | Next colours |

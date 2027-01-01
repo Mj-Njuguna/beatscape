@@ -4,7 +4,7 @@ import { h } from './dom';
 
 /**
  * The now-playing block: cover art, title and artist/album. When the song changes the old title lifts
- * away and the new one rises in word by word — the one orchestrated moment in the interface.
+ * up out of its masks and the new one rises in word by word — the one orchestrated moment on the stage.
  */
 export class TrackOverlay {
   readonly el: HTMLElement;
@@ -34,8 +34,8 @@ export class TrackOverlay {
     clearTimeout(this.swapTimer);
     const apply = () => {
       const title = smartQuotes(t.title);
-      // each word is its own span so the entrance can stagger word by word
-      this.title.replaceChildren(...title.split(/(\s+)/).map((w) => (/^\s+$/.test(w) ? w : h('span', { class: 'w' }, w))));
+      // each word sits in its own mask so the entrance can slide it up, word by word
+      this.title.replaceChildren(...title.split(/(\s+)/).filter(Boolean).map((w) => (/^\s+$/.test(w) ? w : h('span', { class: 'w' }, h('span', {}, w)))));
       this.title.querySelectorAll<HTMLElement>('.w').forEach((w, i) => w.style.setProperty('--i', String(i)));
       this.el.dataset.length = title.length <= 16 ? 'short' : title.length <= 30 ? 'medium' : 'long';
       this.artist.textContent = smartQuotes(t.artist);
@@ -46,7 +46,7 @@ export class TrackOverlay {
     };
     if (animate && this.title.textContent) {
       this.el.classList.add('swap-out');
-      this.swapTimer = window.setTimeout(apply, 280);
+      this.swapTimer = window.setTimeout(apply, 300);
     } else apply();
   }
 

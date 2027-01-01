@@ -1,6 +1,7 @@
 import '@fontsource-variable/bricolage-grotesque/wdth.css';
 import '@fontsource/atkinson-hyperlegible/400.css';
 import '@fontsource/atkinson-hyperlegible/700.css';
+import '@fontsource/geist-mono/400.css';
 import './styles.css';
 import { App } from './app';
 

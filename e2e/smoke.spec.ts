@@ -41,7 +41,7 @@ test('demo beat drives the default scene, keys switch scenes, settings persist',
   await page.mouse.move(5, 5);
   await page.keyboard.press('h');
   await page.keyboard.press('ArrowRight');
-  await expect(page.locator('.scene-btn[aria-pressed="true"]')).toHaveText('Ridgelines');
+  await expect(page.locator('.scene-btn[aria-pressed="true"]')).toHaveAccessibleName('Ridgelines');
   await page.waitForTimeout(600);
   expect(await canvasVariance(page)).toBeGreaterThan(5);
 
@@ -49,13 +49,13 @@ test('demo beat drives the default scene, keys switch scenes, settings persist',
   await page.keyboard.press('t');
   await expect(page.getByRole('dialog', { name: 'Tune' })).toBeVisible();
   await page.getByRole('button', { name: 'Ember' }).click();
-  await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('button', { name: 'Close Tune' }).click();
   await page.waitForTimeout(400);
   await page.reload();
   await page.getByRole('button', { name: /Try the demo beat/ }).click();
   await page.keyboard.press('t');
   await expect(page.getByRole('button', { name: 'Ember' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.scene-btn[aria-pressed="true"]')).toHaveText('Ridgelines');
+  await expect(page.locator('.scene-btn[aria-pressed="true"]')).toHaveAccessibleName('Ridgelines');
 
   expect((page as Page & { errors: string[] }).errors).toEqual([]);
 });
@@ -75,7 +75,7 @@ test('Milkdrop loads its library and presets', async ({ page }) => {
   await page.goto('./');
   await page.getByRole('button', { name: /Try the demo beat/ }).click();
   await page.keyboard.press('9');
-  await expect(page.locator('.scene-btn[aria-pressed="true"]')).toHaveText('Milkdrop');
+  await expect(page.locator('.scene-btn[aria-pressed="true"]')).toHaveAccessibleName('Milkdrop');
   await page.waitForTimeout(4000);
   await expect(page.locator('.toast')).not.toContainText('cannot run');
   await expect(page.locator('#stage canvas')).toHaveCount(1);
