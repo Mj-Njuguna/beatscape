@@ -83,7 +83,7 @@ a { color: var(--moon); text-decoration-thickness: 1px; text-decoration-color: v
   background: var(--curtain); color: var(--moon); pointer-events: none;
   transition: transform var(--t-page) var(--ease-in-out-quart);
 }
-.preloader::after, .start::after {
+.preloader::after, .start-back::after {
   content: ''; position: absolute; left: -10%; right: -10%; top: 100%; height: var(--tongue);
   background: inherit; border-radius: 0 0 50% 50%;
 }
@@ -93,9 +93,9 @@ a { color: var(--moon); text-decoration-thickness: 1px; text-decoration-color: v
 @keyframes tick { from { scale: 1.9; background: var(--moon); } }
 
 /* ---------- stage: scenes crossfade ---------- */
-#stage { position: fixed; inset: 0; background: #000; }
+#stage { position: fixed; inset: 0; background: var(--night); transition: transform var(--t-page) var(--ease-in-out-quart); }
 #stage canvas {
-  position: absolute; inset: 0; width: 100%; height: 100%; display: block;
+  position: absolute; inset: 0; width: 100%; height: 100%; display: block; scale: var(--kick, 1);
   transition: opacity 750ms var(--ease-in-out-quart), transform 1100ms var(--ease-out-expo), filter 750ms var(--ease-out-expo);
 }
 #stage canvas.entering { opacity: 0; transform: scale(1.04); filter: blur(6px); }
@@ -107,23 +107,29 @@ body.chrome-hidden .rail { opacity: 0; transform: translateY(1.2rem); pointer-ev
 body.picking .rail, body.picking .track { opacity: 0 !important; visibility: hidden; }
 
 /* ---------- start screen: the wordmark is the hero, the sources a list ---------- */
-.start {
-  position: fixed; inset: 0; z-index: 30; background: var(--night);
+.start, .start-back {
+  position: fixed; inset: 0; z-index: 30;
   transition: transform var(--t-page) var(--ease-in-out-quart);
 }
-.start.leaving, .start.above { transform: translateY(calc(-100% - var(--tongue))); }
+/* the back layer: night, with a white copy of the wordmark. Blended with `darken` over the scene,
+   night stays night and the white letters become windows onto whatever is playing. */
+.start-back { z-index: 29; background: var(--night); mix-blend-mode: darken; pointer-events: none; }
+.start.leaving, .start.above, .start-back.leaving, .start-back.above { transform: translateY(calc(-100% - var(--tongue))); }
 .start.leaving { pointer-events: none; }
-.start.above { transition: none; }
+.start.above, .start-back.above { transition: none; }
 .start-inner { height: 100%; overflow-y: auto; display: grid; align-content: end; padding: 7vh 7vw 5vh; }
 
 .wordmark {
-  font-family: var(--display); font-weight: 800;
+  font-family: var(--display); font-weight: 800; white-space: nowrap;
+  /* the front copy is only a faint veil, so the letters still read where the scene is dark */
+  color: rgba(242, 238, 251, 0.18);
   font-size: clamp(4.5rem, 14vw, 17rem); line-height: 0.88; letter-spacing: -0.045em;
   margin: 0 0 0.3em -0.05em; padding-bottom: 0.12em; overflow: hidden;
   transition: font-weight 700ms var(--ease-out-expo);
 }
 .wordmark .line { display: block; }
-.wordmark:hover { font-weight: 300; }
+.wordmark.thin { font-weight: 300; }
+.ghost { position: absolute; left: 0; top: 0; margin: 0; color: #fff; }
 
 .sources { list-style: none; margin: 0; padding: 0; border-bottom: 1px solid var(--line); }
 .source {
@@ -163,7 +169,7 @@ body.picking .rail, body.picking .track { opacity: 0 !important; visibility: hid
 @keyframes mask-up { from { transform: translateY(110%); } }
 @keyframes rise { from { opacity: 0; transform: translateY(0.8rem); } }
 @keyframes draw { from { transform: scaleX(0); } }
-.start.intro .wordmark .line { animation: mask-up 1100ms var(--ease-out-expo) both; animation-delay: var(--intro-delay, 0ms); }
+.start.intro .wordmark .line, .start-back.intro .ghost .line { animation: mask-up 1100ms var(--ease-out-expo) both; animation-delay: var(--intro-delay, 0ms); }
 .start.intro .source::after { animation: draw 1000ms var(--ease-out-expo) both; animation-delay: calc(var(--intro-delay, 0ms) + 250ms + var(--n) * 90ms); }
 .start.intro .source > span { animation: rise 900ms var(--ease-out-expo) both; animation-delay: calc(var(--intro-delay, 0ms) + 330ms + var(--n) * 90ms); }
 .start.intro .start-meta { animation: rise 900ms var(--ease-out-expo) both; animation-delay: calc(var(--intro-delay, 0ms) + 750ms); }
