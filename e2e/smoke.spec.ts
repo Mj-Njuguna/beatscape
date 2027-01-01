@@ -23,7 +23,7 @@ test.beforeEach(async ({ page }) => {
 test('start screen offers every audio source', async ({ page }) => {
   await page.goto('./');
   await expect(page.getByRole('heading', { name: 'beatscape' })).toBeVisible();
-  for (const name of ['Capture system audio', 'Use a microphone', 'Play your own files', 'Try the demo beat']) {
+  for (const name of ['Capture system audio', 'Use a microphone', 'Play your own files', 'Try the demo beat', 'Connect Spotify']) {
     await expect(page.getByRole('button', { name: new RegExp(name) })).toBeVisible();
   }
 });
@@ -45,14 +45,18 @@ test('demo beat drives the default scene, keys switch scenes, settings persist',
   await page.waitForTimeout(600);
   expect(await canvasVariance(page)).toBeGreaterThan(5);
 
-  // open Tune, change colours, reload: choice is remembered
+  // open Tune, change colours, reload: back on the visuals, one touch resumes, the choice is remembered
   await page.keyboard.press('t');
   await expect(page.getByRole('dialog', { name: 'Tune' })).toBeVisible();
   await page.getByRole('button', { name: 'Ember' }).click();
   await page.getByRole('button', { name: 'Close Tune' }).click();
   await page.waitForTimeout(400);
   await page.reload();
-  await page.getByRole('button', { name: /Try the demo beat/ }).click();
+  await expect(page.locator('.start')).toBeHidden();
+  await expect(page.locator('.resume')).toContainText('resume the demo beat');
+  await page.mouse.click(960, 300);
+  await expect(page.locator('.resume')).toBeHidden();
+  await expect(page.locator('.track .t')).toHaveText('Demo beat');
   await page.keyboard.press('t');
   await expect(page.getByRole('button', { name: 'Ember' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.scene-btn[aria-pressed="true"]')).toHaveAccessibleName('Ridgelines');

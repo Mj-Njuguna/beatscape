@@ -27,8 +27,16 @@ function words(el: HTMLElement, text: string): void {
  * its progress and a clock whose colon ticks with the beat. Double-click the view, or press its
  * minimise button (or Back), to shrink it back.
  */
+// a pushpin; pinned, it leans upright and fills with the cover's colour
+const PIN_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path class="head" d="M9 3h6l-1 6 3 3v2H7v-2l3-3z"/><path d="M12 14v7"/></svg>';
+
 export class NowPlayingUI {
-  readonly card: HTMLButtonElement;
+  /** the compact card: a button that opens the full view, and a pin that keeps the card on screen */
+  readonly card: HTMLElement;
+  /** called when the card is pinned or unpinned */
+  onPin: (pinned: boolean) => void = () => {};
+  private openBtn: HTMLButtonElement;
+  private pinBtn: HTMLButtonElement;
   readonly stage: HTMLElement;
   /** called when the full view opens or closes */
   onToggle: (open: boolean) => void = () => {};
@@ -66,10 +74,12 @@ export class NowPlayingUI {
     disc.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 48 48"><circle class="ring-bg" cx="24" cy="24" r="22"/><circle class="bar" cx="24" cy="24" r="22"/></svg>');
     this.ring = disc.querySelector('circle.bar')!;
     this.ring.style.strokeDasharray = String(RING);
-    this.card = h('button', { class: 'np-card', hidden: true, on: { click: () => this.open() } },
+    this.openBtn = h('button', { class: 'np-open', on: { click: () => this.open() } },
       disc,
-      h('span', { class: 'np-text' }, this.cardTitle, this.cardArtist),
-      h('span', { class: 'np-src', 'aria-hidden': 'true' }, h('span', { class: 'dot' })));
+      h('span', { class: 'np-text' }, this.cardTitle, this.cardArtist));
+    this.pinBtn = h('button', { class: 'np-pin', 'aria-pressed': 'false', 'aria-label': 'Pin to the screen', title: 'Pin: keep this on screen, even in full screen', on: { click: () => this.setPinned(!this.pinned, true) } });
+    this.pinBtn.innerHTML = PIN_ICON; // static markup, no user data
+    this.card = h('div', { class: 'np-card', hidden: true }, this.openBtn, this.pinBtn);
     magnetic(this.card, 0.12, 16);
 
     this.minBtn = h('button', { class: 'round np-min', 'aria-label': 'Minimise now playing', on: { click: () => this.close() } },
@@ -93,6 +103,19 @@ export class NowPlayingUI {
         h('p', { class: 'np-hint' }, 'Double-click anywhere to shrink this view.')));
   }
 
+  get pinned(): boolean { return this.card.classList.contains('pinned'); }
+
+  /** Pinned, the card stays on screen when the controls hide (full screen included). */
+  setPinned(pinned: boolean, fromUser = false): void {
+    this.card.classList.toggle('pinned', pinned);
+    this.pinBtn.setAttribute('aria-pressed', String(pinned));
+    this.pinBtn.setAttribute('aria-label', pinned ? 'Unpin from the screen' : 'Pin to the screen');
+    this.pinBtn.title = pinned ? 'Unpin: hide this with the other controls' : 'Pin: keep this on screen, even in full screen';
+    if (fromUser) this.onPin(pinned);
+  }
+
+  focusCard(): void { this.openBtn.focus({ preventScroll: true }); }
+
   get isOpen(): boolean { return this.stage.classList.contains('open'); }
   get hasSong(): boolean { return this.np !== null; }
   get paused(): boolean { return !this.np?.playing; }
@@ -107,7 +130,8 @@ export class NowPlayingUI {
       if (this.isOpen) this.close();
       return;
     }
-    this.state.textContent = np.playing ? 'Playing on Spotify' : 'Paused on Spotify';
+    const where = np.device || 'Spotify';
+    this.state.textContent = np.playing ? `Playing on ${where}` : `Paused on ${where}`;
     this.stage.classList.toggle('paused', !np.playing);
     this.card.classList.toggle('paused', !np.playing);
     const key = `${np.title}\u0000${np.artist}`;
@@ -115,7 +139,7 @@ export class NowPlayingUI {
     this.key = key;
     const title = smartQuotes(np.title), artist = smartQuotes(np.artist);
     this.card.hidden = false;
-    this.card.setAttribute('aria-label', `Now playing: ${title} by ${artist}. Open the full view`);
+    this.openBtn.setAttribute('aria-label', `Now playing: ${title} by ${artist}. Open the full view`);
     this.cardTitle.textContent = title;
     this.cardArtist.textContent = artist;
     words(this.title, title);

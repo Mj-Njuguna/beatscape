@@ -6,9 +6,14 @@ import { magnetic, roll, rollTo, setRoll } from './motion';
 // four corner brackets; each swings half a turn so "expand" becomes "collapse"
 const FS_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g><path d="M3 9V3h6"/></g><g><path d="M15 3h6v6"/></g><g><path d="M21 15v6h-6"/></g><g><path d="M9 21H3v-6"/></g></svg>';
 
-const SOURCE_LABEL: Record<SourceKind, string> = { system: 'System audio', mic: 'Microphone', file: 'Your files', demo: 'Demo beat' };
+const SOURCE_LABEL: Record<SourceKind, string> = { system: 'System audio', mic: 'Microphone', file: 'Your files', demo: 'Demo beat', spotify: 'Spotify' };
+
+// a house whose roof lifts a little on hover
+const HOME_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path class="roof" d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/><path d="M10 19.5v-5h4v5"/></svg>';
 
 export interface RailActions {
+  /** back to the start screen (the music keeps playing) */
+  home(): void;
   chooseScene(id: string): void;
   changeSource(): void;
   openTune(): void;
@@ -59,6 +64,9 @@ export class Rail {
       chip('Previous', () => a.previous(), { 'aria-label': 'Previous track' }),
       chip('Next', () => a.next(), { 'aria-label': 'Next track' }),
     ];
+    const homeIcon = h('span', { class: 'home-icon', 'aria-hidden': 'true' });
+    homeIcon.innerHTML = HOME_ICON; // static markup, no user data
+    const home = chip('Home', () => a.home(), { 'data-action': 'home', title: 'Back to the start screen. The music keeps playing.' }, homeIcon);
     this.transport = h('div', { class: 'group', hidden: true }, this.skipBtns[0], this.playBtn, this.skipBtns[1]);
     const icon = h('span', { class: 'fs-icon', 'aria-hidden': 'true' });
     icon.innerHTML = FS_ICON; // static markup, no user data
@@ -68,7 +76,7 @@ export class Rail {
     this.el = h('nav', { class: 'rail chrome', 'aria-label': 'Controls' },
       this.caption,
       scenes,
-      h('div', { class: 'group left' }, this.sourceBtn, this.transport),
+      h('div', { class: 'group left' }, home, this.sourceBtn, this.transport),
       h('div', { class: 'group right' }, this.fsBtn, tune),
     );
   }

@@ -117,7 +117,8 @@ body.picking .rail, body.picking .track { opacity: 0 !important; visibility: hid
 .start.leaving, .start.above, .start-back.leaving, .start-back.above { transform: translateY(calc(-100% - var(--tongue))); }
 .start.leaving { pointer-events: none; }
 .start.above, .start-back.above { transition: none; }
-.start-inner { height: 100%; overflow-y: auto; display: grid; align-content: end; padding: 7vh 7vw 5vh; }
+/* rows never shrink below their content; when it all runs taller than the screen, it scrolls */
+.start-inner { height: 100%; overflow-y: auto; display: grid; grid-auto-rows: max-content; align-content: safe end; padding: 7vh 7vw 5vh; }
 
 .wordmark {
   font-family: var(--display); font-weight: 800; white-space: nowrap;
@@ -324,6 +325,48 @@ body.chrome-hidden .np-card.shown { opacity: 0; transform: translateY(-1.4rem) s
 .np-stage.intro .np-hint { animation: rise 800ms var(--ease-out-expo) 1100ms both; }
 .np-stage.paused .np-vinyl { animation-play-state: paused; }
 body.np-open .track { opacity: 0 !important; }
+
+/* ---------- Spotify card: open button + pin ---------- */
+.np-card { gap: 0.6rem; padding: 0.4rem 0.45rem 0.4rem 0.4rem; }
+.np-open { display: flex; align-items: center; gap: 0.85rem; min-width: 0; flex: 1; padding: 0 0.6rem 0 0; background: none; border: 0; color: inherit; text-align: left; border-radius: 99rem; }
+.np-open:focus-visible { outline-offset: 0.35rem; }
+.np-pin {
+  flex: none; width: 2.3rem; height: 2.3rem; padding: 0; display: grid; place-items: center; border-radius: 50%;
+  border: 1px solid var(--line); background: transparent; color: var(--haze);
+  transition: color var(--t-micro) ease, background var(--t-micro) ease, border-color var(--t-micro) ease, opacity var(--t-med) var(--ease-out-expo);
+}
+.np-pin svg { width: 1rem; height: 1rem; transform: rotate(35deg); transition: transform var(--t-med) var(--ease-out-expo); }
+.np-pin .head { transition: fill var(--t-micro) ease; }
+.np-pin:hover { color: var(--moon); border-color: var(--line-strong); }
+.np-pin:focus-visible { border-radius: 50%; }
+.np-card.pinned .np-pin { color: var(--night); background: var(--np-tint); border-color: var(--np-tint); }
+.np-card.pinned .np-pin svg { transform: none; }
+.np-card.pinned .np-pin .head { fill: currentColor; }
+/* pinned: the card stays when the controls hide (full screen included); only the pin itself steps back */
+body.chrome-hidden .np-card.shown.pinned { opacity: 1; transform: none; pointer-events: auto; }
+body.chrome-hidden .np-card.pinned .np-pin { opacity: 0; }
+body.chrome-hidden .np-card.pinned:hover .np-pin { opacity: 1; }
+
+/* ---------- Home button: the roof lifts on hover ---------- */
+.home-icon { display: inline-grid; width: 1rem; height: 1rem; }
+.home-icon svg { width: 100%; height: 100%; overflow: visible; }
+.home-icon .roof { transition: transform var(--t-med) var(--ease-out-expo); }
+.chip:is(:hover, :focus-visible) .home-icon .roof { transform: translateY(-2px); }
+
+/* ---------- Connect Spotify, on the start screen ---------- */
+.start-connect { margin-top: 1rem; padding: 1.1rem 1.3rem 1.2rem; max-width: 46rem; border: 1px solid var(--line); border-radius: 0.8rem; background: rgba(23, 20, 38, 0.6); animation: rise 600ms var(--ease-out-expo) both; }
+.start-connect .steps { margin-bottom: 0.8rem; }
+
+/* ---------- after a reload: one touch resumes the source ---------- */
+.resume {
+  position: fixed; left: 50%; top: 42%; z-index: 24; translate: -50% -50%;
+  display: flex; align-items: center; gap: 0.8rem; padding: 0.8rem 1.5rem 0.8rem 1.2rem; border-radius: 99rem;
+  background: rgba(23, 20, 38, 0.8); border: 1px solid var(--line); backdrop-filter: blur(14px);
+  font-family: var(--display); font-weight: 700; font-size: 1.15rem; letter-spacing: -0.01em;
+  animation: rise 700ms var(--ease-out-expo) both;
+}
+.resume .dot { background: var(--accent); animation: breathe 1.6s var(--ease-in-out-quart) infinite; }
+@keyframes breathe { 50% { scale: 1.7; opacity: 0.55; } }
 
 /* ---------- full-screen icon: four corners swing half a turn between expand and collapse ---------- */
 .fs-icon { display: inline-grid; width: 1rem; height: 1rem; }

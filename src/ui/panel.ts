@@ -6,12 +6,15 @@ import { exportPresets, importPresets, lookOf, mergePresets, upsertPreset, saveP
 import type { AutoCycle, Quality, Settings, SettingsStore, TrackDisplay } from '../state/settings';
 import { clear, download, h } from './dom';
 import { magnetic } from './motion';
+import { spotifyConnectForm } from './spotifyform';
 
 export interface PanelActions {
   randomise(): void;
   toggleRecording(): boolean;
   isRecording(): boolean;
   notify(message: string): void;
+  /** Spotify was connected or disconnected here */
+  spotifyChanged(): void;
   close(): void;
 }
 
@@ -97,7 +100,7 @@ export class Panel {
         this.toggle('showFps', 'Show frame rate', s.showFps),
         this.range('hideControlsAfter', 'Hide controls after', s.hideControlsAfter, 1, 15, 1, 's'),
       ]),
-      this.spotifySection(s),
+      this.spotifySection(),
       this.section('Record', 'record', 'Save a video clip of the scene and sound to your downloads.', [
         h('button', { class: this.a.isRecording() ? 'btn primary' : 'btn', 'data-key': 'record', on: { click: () => { this.a.toggleRecording(); this.render(); } } },
           this.a.isRecording() ? 'Stop and save clip' : 'Start recording'),
@@ -216,39 +219,24 @@ export class Panel {
     ]);
   }
 
-  private spotifySection(s: Readonly<Settings>): HTMLElement {
-    const hint = 'Files show their own song names. When you capture system audio, beatscape can ask Spotify what is playing. This talks directly to Spotify from your browser and is stored only here.';
+  private spotifySection(): HTMLElement {
+    const hint = 'Files show their own song names. With Spotify connected, beatscape shows what is playing while you capture system audio or use the microphone, and can follow Spotify on any of your devices. This talks directly to Spotify from your browser and is stored only here.';
     if (spotify.isConnected()) {
-      return this.section('Song names', 'songs', hint, [
+      return this.section('Spotify', 'songs', hint, [
         h('div', { class: 'inline' },
           h('span', { class: 'status-ok' }, 'Connected to Spotify'),
-          h('button', { class: 'btn', 'data-key': 'spotify-off', on: { click: () => { spotify.disconnect(); this.a.notify('Spotify disconnected.'); this.render(); } } }, 'Disconnect')),
+          h('button', { class: 'btn', 'data-key': 'spotify-off', on: { click: () => { spotify.disconnect(); this.a.notify('Spotify disconnected.'); this.a.spotifyChanged(); this.render(); } } }, 'Disconnect')),
       ]);
     }
-    const id = h('input', { type: 'text', class: 'text-input', value: s.spotifyClientId, placeholder: 'Spotify Client ID', maxLength: 32, spellcheck: false, autocomplete: 'off', 'aria-label': 'Spotify Client ID' });
-    const go = async () => {
-      try {
-        this.store.update({ spotifyClientId: id.value.trim() });
-        this.store.flush();
-        await spotify.connect(id.value);
-      } catch (e) { this.a.notify(e instanceof Error ? e.message : 'Could not connect to Spotify.'); }
-    };
-    id.addEventListener('keydown', (e) => { if (e.key === 'Enter') void go(); });
-    const redirect = spotify.redirectUri();
-    return this.section('Song names', 'songs', hint, [
-      h('ol', { class: 'steps' },
-        h('li', {}, 'Create a free app at ', h('a', { href: 'https://developer.spotify.com/dashboard', target: '_blank', rel: 'noopener' }, 'developer.spotify.com'), ' (choose Web API).'),
-        h('li', {}, 'Add this Redirect URI to it: ', h('code', {}, redirect)),
-        h('li', {}, 'Paste the app’s Client ID below and connect.')),
-      h('div', { class: 'inline' }, id, h('button', { class: 'btn primary', 'data-key': 'spotify-on', on: { click: () => void go() } }, 'Connect Spotify')),
-    ]);
+    return this.section('Spotify', 'songs', hint, [spotifyConnectForm(this.store, (m) => this.a.notify(m))]);
   }
 
   private keys(): HTMLElement {
     const rows: [string, string][] = [
       ['← →', 'Previous or next scene (when controls are hidden)'],
       ['Enter, ↑ ↓', 'Show controls'],
-      ['1 to 4', 'Pick a source on the start screen'],
+      ['1 to 5', 'Pick a source on the start screen'],
+      ['Home', 'Back to the start screen'],
       ['1 to 9, 0', 'Jump to a scene'],
       ['[ ]', 'Previous or next Milkdrop preset'],
       ['C', 'Next colours'],
