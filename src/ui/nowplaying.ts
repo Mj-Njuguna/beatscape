@@ -1,0 +1,211 @@
+import { smartQuotes } from '../audio/metadata';
+import type { NowPlaying } from '../audio/spotify';
+import { artTint } from './colour';
+import { h } from './dom';
+import { magnetic } from './motion';
+
+const mmss = (ms: number) => {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
+const RING = 2 * Math.PI * 22; // circumference of the card's progress ring (r = 22 in a 48 box)
+const REVEAL_MS = 900;
+
+function words(el: HTMLElement, text: string): void {
+  el.replaceChildren(...text.split(/(\s+)/).filter(Boolean).map((w, i) => {
+    if (/^\s+$/.test(w)) return w;
+    const inner = h('span', {}, w);
+    inner.style.setProperty('--i', String(i / 2));
+    return h('span', { class: 'w' }, inner);
+  }));
+}
+
+/**
+ * Spotify's now playing, in two sizes. A compact card sits top right while the controls are showing;
+ * clicking it grows the full view out of its cover: large art with the record peeking out, the song,
+ * its progress and a clock whose colon ticks with the beat. Double-click the view, or press its
+ * minimise button (or Back), to shrink it back.
+ */
+export class NowPlayingUI {
+  readonly card: HTMLButtonElement;
+  readonly stage: HTMLElement;
+  /** called when the full view opens or closes */
+  onToggle: (open: boolean) => void = () => {};
+
+  private np: NowPlaying | null = null;
+  private syncedAt = 0;
+  private key = '';
+  private cardCover = h('img', { class: 'np-cover', alt: '', decoding: 'async', crossOrigin: 'anonymous' });
+  private cardTitle = h('span', { class: 'np-title' });
+  private cardArtist = h('span', { class: 'np-artist' });
+  private ring: SVGCircleElement;
+  private bigArt = h('img', { class: 'np-art', alt: '', decoding: 'async', crossOrigin: 'anonymous' });
+  private labelArt = h('img', { class: 'np-label', alt: '', decoding: 'async', crossOrigin: 'anonymous' });
+  private state = h('span', {});
+  private title = h('h2', { class: 'np-song' });
+  private artist = h('p', { class: 'np-by' });
+  private album = h('p', { class: 'np-album' });
+  private fill = h('span', { class: 'np-fill' });
+  private elapsed = h('span', { class: 'np-time' });
+  private length = h('span', { class: 'np-time' });
+  private hh = h('span', {});
+  private mm = h('span', {});
+  private period = h('span', { class: 'np-period' });
+  private colon = h('span', { class: 'np-colon' }, ':');
+  private date = h('p', { class: 'np-date' });
+  private minBtn: HTMLButtonElement;
+  private clockTimer = 0;
+  private closeTimer = 0;
+  private lastSecond = -1;
+  private clockFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+  private dateFmt = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+
+  constructor() {
+    const disc = h('span', { class: 'np-disc', 'aria-hidden': 'true' }, this.cardCover);
+    disc.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 48 48"><circle class="ring-bg" cx="24" cy="24" r="22"/><circle class="bar" cx="24" cy="24" r="22"/></svg>');
+    this.ring = disc.querySelector('circle.bar')!;
+    this.ring.style.strokeDasharray = String(RING);
+    this.card = h('button', { class: 'np-card', hidden: true, on: { click: () => this.open() } },
+      disc,
+      h('span', { class: 'np-text' }, this.cardTitle, this.cardArtist),
+      h('span', { class: 'np-src', 'aria-hidden': 'true' }, h('span', { class: 'dot' })));
+    magnetic(this.card, 0.12, 16);
+
+    this.minBtn = h('button', { class: 'round np-min', 'aria-label': 'Minimise now playing', on: { click: () => this.close() } },
+      h('span', { class: 'disc', 'aria-hidden': 'true' }), h('span', { class: 'minus', 'aria-hidden': 'true' }));
+    magnetic(this.minBtn, 0.35);
+    this.stage = h('div', { class: 'np-stage', role: 'dialog', 'aria-label': 'Now playing', 'aria-hidden': 'true', inert: true, on: { dblclick: () => this.close() } },
+      h('div', { class: 'np-wash', 'aria-hidden': 'true' }),
+      h('div', { class: 'np-inner' },
+        h('header', { class: 'np-top' },
+          h('div', {},
+            h('p', { class: 'np-clock' }, this.hh, this.colon, this.mm, this.period),
+            this.date),
+          this.minBtn),
+        h('div', { class: 'np-feature' },
+          h('div', { class: 'np-sleeve' }, h('span', { class: 'np-vinyl', 'aria-hidden': 'true' }, this.labelArt), this.bigArt),
+          h('div', { class: 'np-info' },
+            h('p', { class: 'np-state' }, h('span', { class: 'dot', 'aria-hidden': 'true' }), this.state),
+            this.title,
+            h('div', { class: 'np-credits' }, this.artist, this.album),
+            h('div', { class: 'np-progress' }, this.elapsed, h('span', { class: 'np-bar', 'aria-hidden': 'true' }, this.fill), this.length))),
+        h('p', { class: 'np-hint' }, 'Double-click anywhere to shrink this view.')));
+  }
+
+  get isOpen(): boolean { return this.stage.classList.contains('open'); }
+  get hasSong(): boolean { return this.np !== null; }
+  get paused(): boolean { return !this.np?.playing; }
+
+  /** New answer from Spotify (or null when nothing is playing / not connected). */
+  update(np: NowPlaying | null): void {
+    this.np = np;
+    this.syncedAt = performance.now();
+    if (!np) {
+      this.key = '';
+      this.card.hidden = true;
+      if (this.isOpen) this.close();
+      return;
+    }
+    this.state.textContent = np.playing ? 'Playing on Spotify' : 'Paused on Spotify';
+    this.stage.classList.toggle('paused', !np.playing);
+    this.card.classList.toggle('paused', !np.playing);
+    const key = `${np.title}\u0000${np.artist}`;
+    if (key === this.key) return;
+    this.key = key;
+    const title = smartQuotes(np.title), artist = smartQuotes(np.artist);
+    this.card.hidden = false;
+    this.card.setAttribute('aria-label', `Now playing: ${title} by ${artist}. Open the full view`);
+    this.cardTitle.textContent = title;
+    this.cardArtist.textContent = artist;
+    words(this.title, title);
+    this.stage.dataset.length = title.length <= 18 ? 'short' : title.length <= 34 ? 'medium' : 'long';
+    this.artist.textContent = artist;
+    this.album.textContent = np.album && np.album !== np.title ? smartQuotes(np.album) : '';
+    for (const [img, url] of [[this.cardCover, np.art], [this.labelArt, np.art], [this.bigArt, np.artLarge ?? np.art]] as const) {
+      img.hidden = !url;
+      if (url) img.src = url; else img.removeAttribute('src');
+    }
+    // the cover's own colour tints the ring, the progress and the glow behind the art
+    if (np.art) void artTint(np.art).then((c) => { if (c && this.key === key) { this.card.style.setProperty('--np-tint', c); this.stage.style.setProperty('--np-tint', c); } });
+    if (this.isOpen) this.replay();
+  }
+
+  /** Where the song is now, interpolated between Spotify's answers. */
+  progress(): { frac: number; elapsed: number; total: number } | null {
+    const np = this.np;
+    if (!np || !np.durationMs) return null;
+    const elapsed = Math.min(np.durationMs, np.progressMs + (np.playing ? performance.now() - this.syncedAt : 0));
+    return { frac: elapsed / np.durationMs, elapsed, total: np.durationMs };
+  }
+
+  /** Shows the card with the rest of the controls. */
+  setCardShown(shown: boolean): void {
+    this.card.classList.toggle('shown', shown && !!this.np && !this.isOpen);
+  }
+
+  open(): void {
+    if (!this.np || this.isOpen) return;
+    clearTimeout(this.closeTimer);
+    // grow out of the card's cover
+    const r = this.card.querySelector('.np-disc')!.getBoundingClientRect();
+    this.stage.style.setProperty('--ox', `${r.left + r.width / 2}px`);
+    this.stage.style.setProperty('--oy', `${r.top + r.height / 2}px`);
+    this.stage.classList.add('open');
+    this.stage.inert = false;
+    this.stage.removeAttribute('aria-hidden');
+    this.card.classList.remove('shown');
+    this.replay();
+    this.tickClock();
+    this.clockTimer = window.setInterval(() => this.tickClock(), 1000);
+    this.minBtn.focus({ preventScroll: true });
+    this.onToggle(true);
+  }
+
+  close(): void {
+    if (!this.isOpen) return;
+    const hadFocus = this.stage.contains(document.activeElement);
+    this.stage.classList.remove('open');
+    this.stage.inert = true;
+    this.stage.setAttribute('aria-hidden', 'true');
+    clearInterval(this.clockTimer);
+    this.closeTimer = window.setTimeout(() => this.stage.classList.remove('intro'), REVEAL_MS);
+    if (hadFocus) (document.activeElement as HTMLElement).blur();
+    window.getSelection()?.removeAllRanges(); // a double-click selects a word; drop it
+    this.onToggle(false);
+  }
+
+  /** Per-frame: progress, and the clock's colon ticking on the beat. */
+  frame(pulse: number): void {
+    const p = this.progress();
+    if (this.card.classList.contains('shown') || this.isOpen) {
+      this.ring.style.strokeDashoffset = String(RING * (1 - (p?.frac ?? 0)));
+    }
+    if (!this.isOpen) return;
+    this.colon.style.opacity = (0.35 + 0.65 * Math.min(1, pulse * 1.4)).toFixed(2);
+    this.fill.style.transform = `scaleX(${(p?.frac ?? 0).toFixed(4)})`;
+    const sec = p ? Math.floor(p.elapsed / 1000) : -1;
+    if (sec !== this.lastSecond) {
+      this.lastSecond = sec;
+      this.elapsed.textContent = p ? mmss(p.elapsed) : '';
+      this.length.textContent = p ? mmss(p.total) : '';
+    }
+  }
+
+  /** restarts the entrance so a new song rises in */
+  private replay(): void {
+    this.stage.classList.remove('intro');
+    void this.stage.offsetWidth;
+    this.stage.classList.add('intro');
+  }
+
+  private tickClock(): void {
+    const now = new Date();
+    const parts = this.clockFmt.formatToParts(now);
+    const get = (t: string) => parts.find((x) => x.type === t)?.value ?? '';
+    this.hh.textContent = get('hour');
+    this.mm.textContent = get('minute');
+    this.period.textContent = get('dayPeriod');
+    this.date.textContent = this.dateFmt.format(now);
+  }
+}

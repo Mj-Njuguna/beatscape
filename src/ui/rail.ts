@@ -1,7 +1,10 @@
 import type { SourceKind } from '../audio/engine';
-import { SCENES } from '../scenes/registry';
+import { SCENES, sceneKey } from '../scenes/registry';
 import { h } from './dom';
-import { magnetic, roll, setRoll } from './motion';
+import { magnetic, roll, rollTo, setRoll } from './motion';
+
+// four corner brackets; each swings half a turn so "expand" becomes "collapse"
+const FS_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g><path d="M3 9V3h6"/></g><g><path d="M15 3h6v6"/></g><g><path d="M21 15v6h-6"/></g><g><path d="M9 21H3v-6"/></g></svg>';
 
 const SOURCE_LABEL: Record<SourceKind, string> = { system: 'System audio', mic: 'Microphone', file: 'Your files', demo: 'Demo beat' };
 
@@ -32,6 +35,7 @@ export class Rail {
   private playBtn: HTMLButtonElement;
   private skipBtns: HTMLButtonElement[];
   private activeId = '';
+  private fsBtn: HTMLButtonElement;
 
   constructor(a: RailActions) {
     this.sourceBtn = chip('No source', () => a.changeSource(), { title: 'Change what beatscape listens to' }, this.sourceDot);
@@ -42,7 +46,7 @@ export class Rail {
         class: 'scene-btn', 'aria-pressed': 'false', 'data-scene': s.id,
         on: { click: () => a.chooseScene(s.id), focus: () => this.setCaption(s.id), blur: () => this.setCaption(this.activeId) },
       },
-      h('span', { class: 'key', 'aria-hidden': 'true' }, String(i + 1)),
+      h('span', { class: 'key', 'aria-hidden': 'true' }, sceneKey(i) ?? ''),
       h('span', { class: 'name' }, roll(s.name), h('span', { class: 'mark', 'aria-hidden': 'true' })));
       b.style.setProperty('--g1', s.gel[0]);
       b.style.setProperty('--g2', s.gel[1]);
@@ -56,13 +60,16 @@ export class Rail {
       chip('Next', () => a.next(), { 'aria-label': 'Next track' }),
     ];
     this.transport = h('div', { class: 'group', hidden: true }, this.skipBtns[0], this.playBtn, this.skipBtns[1]);
+    const icon = h('span', { class: 'fs-icon', 'aria-hidden': 'true' });
+    icon.innerHTML = FS_ICON; // static markup, no user data
+    this.fsBtn = chip('Full screen', () => a.toggleFullscreen(), { 'data-fs': 'off' }, icon);
     const tune = chip('Tune', () => a.openTune(), { 'data-action': 'tune' }, h('span', { class: 'disc', 'aria-hidden': 'true' }));
     tune.classList.add('primary');
     this.el = h('nav', { class: 'rail chrome', 'aria-label': 'Controls' },
       this.caption,
       scenes,
       h('div', { class: 'group left' }, this.sourceBtn, this.transport),
-      h('div', { class: 'group right' }, chip('Full screen', () => a.toggleFullscreen()), tune),
+      h('div', { class: 'group right' }, this.fsBtn, tune),
     );
   }
 
@@ -87,6 +94,13 @@ export class Rail {
   setPaused(paused: boolean): void {
     setRoll(this.playBtn.querySelector('.roll'), paused ? 'Play' : 'Pause');
     this.playBtn.setAttribute('aria-label', paused ? 'Play' : 'Pause');
+  }
+
+  /** The full-screen button follows the real state (F key, Esc, the browser's own controls). */
+  setFullscreen(on: boolean): void {
+    if (this.fsBtn.dataset.fs === (on ? 'on' : 'off')) return;
+    this.fsBtn.dataset.fs = on ? 'on' : 'off';
+    rollTo(this.fsBtn.querySelector('.roll'), on ? 'Exit full screen' : 'Full screen');
   }
 
   /** The live dot on the source button swells on the beat, like a level light. */

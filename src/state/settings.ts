@@ -22,6 +22,8 @@ export interface Settings {
   trackDisplay: TrackDisplay;
   quality: Quality;
   showFps: boolean;
+  /** the whole stage thumps (a slight zoom) on each beat */
+  beatKick: boolean;
   hideControlsAfter: number;
   sceneParams: Record<string, Record<string, number | boolean>>;
   /** the person's own Spotify app Client ID (public identifier, not a secret); empty when unused */
@@ -32,7 +34,7 @@ export const DEFAULTS: Settings = {
   version: 1,
   scene: 'halo',
   palette: 'sodium',
-  customPalette: { colors: ['#ffb547', '#e8467c', '#3b5bff'], background: '#12102a' },
+  customPalette: { colors: ['#ffb547', '#e8467c', '#3b5bff'], background: '#0e0c16' },
   sensitivity: 0.6,
   smoothing: 0.5,
   beatSensitivity: 0.5,
@@ -44,6 +46,7 @@ export const DEFAULTS: Settings = {
   trackDisplay: 'change',
   quality: 'auto',
   showFps: false,
+  beatKick: true,
   hideControlsAfter: 3,
   sceneParams: {},
   spotifyClientId: '',
@@ -93,6 +96,7 @@ export function sanitize(input: unknown): Settings {
     trackDisplay: oneOf(o.trackDisplay, ['always', 'change', 'never'] as const, DEFAULTS.trackDisplay),
     quality: oneOf(o.quality, ['auto', 'low', 'medium', 'high'] as const, DEFAULTS.quality),
     showFps: typeof o.showFps === 'boolean' ? o.showFps : DEFAULTS.showFps,
+    beatKick: typeof o.beatKick === 'boolean' ? o.beatKick : DEFAULTS.beatKick,
     hideControlsAfter: range(o.hideControlsAfter, 1, 30, DEFAULTS.hideControlsAfter),
     sceneParams: sp,
     spotifyClientId: typeof o.spotifyClientId === 'string' && /^[0-9a-f]{32}$/i.test(o.spotifyClientId) ? o.spotifyClientId : '',

@@ -3,12 +3,13 @@ import { parseFlac, parseId3, smartQuotes, titleFromFileName } from '../src/audi
 import { parseNowPlaying, validClientId } from '../src/audio/spotify';
 
 describe('Spotify now playing', () => {
-  it('maps a track and picks artwork closest to 300 px', () => {
+  it('maps a track, its progress and artwork at two sizes', () => {
     const np = parseNowPlaying({
       is_playing: true,
-      item: { name: 'Love Nwantiti', artists: [{ name: 'CKay' }, { name: 'Joeboy' }], album: { name: 'CKay the First', images: [{ url: 'big', width: 640 }, { url: 'mid', width: 300 }, { url: 'small', width: 64 }] } },
+      progress_ms: 61_000,
+      item: { name: 'Love Nwantiti', duration_ms: 145_000, artists: [{ name: 'CKay' }, { name: 'Joeboy' }], album: { name: 'CKay the First', images: [{ url: 'big', width: 640 }, { url: 'mid', width: 300 }, { url: 'small', width: 64 }] } },
     });
-    expect(np).toEqual({ title: 'Love Nwantiti', artist: 'CKay, Joeboy', album: 'CKay the First', art: 'mid', playing: true });
+    expect(np).toEqual({ title: 'Love Nwantiti', artist: 'CKay, Joeboy', album: 'CKay the First', art: 'mid', artLarge: 'big', playing: true, progressMs: 61_000, durationMs: 145_000 });
   });
   it('handles podcasts and nothing playing', () => {
     expect(parseNowPlaying({ item: { name: 'Episode 12', show: { name: 'The Show', images: [] } } })?.artist).toBe('The Show');
