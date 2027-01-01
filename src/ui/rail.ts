@@ -1,0 +1,98 @@
+import type { SourceKind } from '../audio/engine';
+import { SCENES } from '../scenes/registry';
+import { h } from './dom';
+import { magnetic, roll, setRoll } from './motion';
+
+const SOURCE_LABEL: Record<SourceKind, string> = { system: 'System audio', mic: 'Microphone', file: 'Your files', demo: 'Demo beat' };
+
+export interface RailActions {
+  chooseScene(id: string): void;
+  changeSource(): void;
+  openTune(): void;
+  toggleFullscreen(): void;
+  togglePlay(): void;
+  next(): void;
+  previous(): void;
+}
+
+function chip(label: string, onClick: () => void, extra: Record<string, unknown> = {}, ...lead: Node[]): HTMLButtonElement {
+  const b = h('button', { class: 'chip', on: { click: onClick }, ...extra }, ...lead, roll(label));
+  magnetic(b, 0.3);
+  return b;
+}
+
+/** The console rail along the bottom edge: source, scenes (numbered by their keys), transport and Tune. */
+export class Rail {
+  readonly el: HTMLElement;
+  private sourceBtn: HTMLButtonElement;
+  private sourceDot = h('span', { class: 'dot', 'aria-hidden': 'true' });
+  private sceneBtns = new Map<string, HTMLButtonElement>();
+  private caption: HTMLElement;
+  private transport: HTMLElement;
+  private playBtn: HTMLButtonElement;
+  private skipBtns: HTMLButtonElement[];
+  private activeId = '';
+
+  constructor(a: RailActions) {
+    this.sourceBtn = chip('No source', () => a.changeSource(), { title: 'Change what beatscape listens to' }, this.sourceDot);
+    this.caption = h('p', { class: 'caption', 'aria-live': 'polite' });
+    const scenes = h('div', { class: 'scenes', role: 'group', 'aria-label': 'Scenes' });
+    SCENES.forEach((s, i) => {
+      const b = h('button', {
+        class: 'scene-btn', 'aria-pressed': 'false', 'data-scene': s.id,
+        on: { click: () => a.chooseScene(s.id), focus: () => this.setCaption(s.id), blur: () => this.setCaption(this.activeId) },
+      },
+      h('span', { class: 'key', 'aria-hidden': 'true' }, String(i + 1)),
+      h('span', { class: 'name' }, roll(s.name), h('span', { class: 'mark', 'aria-hidden': 'true' })));
+      b.style.setProperty('--g1', s.gel[0]);
+      b.style.setProperty('--g2', s.gel[1]);
+      magnetic(b, 0.2, 12);
+      this.sceneBtns.set(s.id, b);
+      scenes.append(b);
+    });
+    this.playBtn = chip('Pause', () => a.togglePlay(), { 'aria-label': 'Pause' });
+    this.skipBtns = [
+      chip('Previous', () => a.previous(), { 'aria-label': 'Previous track' }),
+      chip('Next', () => a.next(), { 'aria-label': 'Next track' }),
+    ];
+    this.transport = h('div', { class: 'group', hidden: true }, this.skipBtns[0], this.playBtn, this.skipBtns[1]);
+    const tune = chip('Tune', () => a.openTune(), { 'data-action': 'tune' }, h('span', { class: 'disc', 'aria-hidden': 'true' }));
+    tune.classList.add('primary');
+    this.el = h('nav', { class: 'rail chrome', 'aria-label': 'Controls' },
+      this.caption,
+      scenes,
+      h('div', { class: 'group left' }, this.sourceBtn, this.transport),
+      h('div', { class: 'group right' }, chip('Full screen', () => a.toggleFullscreen()), tune),
+    );
+  }
+
+  private setCaption(id: string): void {
+    const s = SCENES.find((x) => x.id === id);
+    this.caption.replaceChildren(...(s ? [h('b', {}, s.name), ` ${s.blurb}`] : []));
+  }
+
+  setActive(id: string): void {
+    this.activeId = id;
+    this.sceneBtns.forEach((b, k) => b.setAttribute('aria-pressed', String(k === id)));
+    if (!this.el.contains(document.activeElement)) this.setCaption(id);
+  }
+
+  setSource(kind: SourceKind | null): void {
+    setRoll(this.sourceBtn.querySelector('.roll'), kind ? SOURCE_LABEL[kind] : 'No source');
+    this.sourceBtn.classList.toggle('is-live', kind !== null);
+    this.transport.hidden = kind !== 'file' && kind !== 'demo';
+    this.skipBtns.forEach((b) => (b.hidden = kind !== 'file'));
+  }
+
+  setPaused(paused: boolean): void {
+    setRoll(this.playBtn.querySelector('.roll'), paused ? 'Play' : 'Pause');
+    this.playBtn.setAttribute('aria-label', paused ? 'Play' : 'Pause');
+  }
+
+  /** The live dot on the source button swells on the beat, like a level light. */
+  pulse(amount: number): void {
+    this.sourceDot.style.scale = (1 + Math.min(1, amount) * 0.7).toFixed(2);
+  }
+
+  focusActiveScene(): void { this.sceneBtns.get(this.activeId)?.focus(); }
+}

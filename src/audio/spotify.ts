@@ -1,0 +1,132 @@
+// Optional "what's playing on Spotify" lookup, so song names show while capturing system audio.
+// Uses Spotify's PKCE sign-in (no client secret). The person brings their own Client ID; tokens stay in
+// this browser's localStorage and requests go straight from the browser to Spotify. Nothing else is sent anywhere.
+
+export interface NowPlaying {
+  title: string;
+  artist: string;
+  album: string;
+  art: string | null;
+  playing: boolean;
+}
+
+interface Tokens { access: string; refresh: string; expires: number; clientId: string }
+
+const TOKENS_KEY = 'beatscape.spotify.v1';
+const PKCE_KEY = 'beatscape.spotify.pkce';
+const SCOPES = 'user-read-currently-playing user-read-playback-state';
+
+/** The address Spotify sends people back to. Must be added to the Spotify app's Redirect URIs. */
+export function redirectUri(): string {
+  // Spotify only accepts loopback IPs, not "localhost", for local development
+  const origin = location.origin.replace('://localhost', '://127.0.0.1');
+  return origin + import.meta.env.BASE_URL;
+}
+
+function b64url(bytes: Uint8Array): string {
+  let s = '';
+  bytes.forEach((b) => (s += String.fromCharCode(b)));
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function load(): Tokens | null {
+  try { const t = JSON.parse(localStorage.getItem(TOKENS_KEY) ?? 'null'); return t && t.access && t.refresh ? t : null; } catch { return null; }
+}
+function save(t: Tokens | null): void {
+  try { if (t) localStorage.setItem(TOKENS_KEY, JSON.stringify(t)); else localStorage.removeItem(TOKENS_KEY); } catch { /* ignore */ }
+}
+
+export function isConnected(): boolean { return load() !== null; }
+export function disconnect(): void { save(null); }
+
+export function validClientId(id: string): boolean { return /^[0-9a-f]{32}$/i.test(id.trim()); }
+
+/** Sends the person to Spotify to approve access. */
+export async function connect(clientId: string): Promise<void> {
+  const id = clientId.trim();
+  if (!validClientId(id)) throw new Error('That does not look like a Spotify Client ID. It is 32 letters and numbers.');
+  if (location.hostname === 'localhost') {
+    // Spotify will redirect to 127.0.0.1; move there first so the sign-in data is in the same storage
+    location.href = location.href.replace('://localhost', '://127.0.0.1');
+    return;
+  }
+  const verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
+  const challenge = b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
+  const state = b64url(crypto.getRandomValues(new Uint8Array(12)));
+  sessionStorage.setItem(PKCE_KEY, JSON.stringify({ verifier, state, clientId: id }));
+  const q = new URLSearchParams({
+    response_type: 'code', client_id: id, scope: SCOPES, redirect_uri: redirectUri(),
+    code_challenge_method: 'S256', code_challenge: challenge, state,
+  });
+  location.href = `https://accounts.spotify.com/authorize?${q}`;
+}
+
+async function tokenRequest(body: Record<string, string>): Promise<{ access_token: string; refresh_token?: string; expires_in: number }> {
+  const res = await fetch('https://accounts.spotify.com/api/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams(body),
+  });
+  if (!res.ok) throw new Error(`Spotify sign-in failed (${res.status}).`);
+  return res.json();
+}
+
+/** Finishes sign-in when Spotify redirects back. Returns a message to show, or null if this was not a sign-in return. */
+export async function completeSignIn(): Promise<string | null> {
+  const params = new URLSearchParams(location.search);
+  const code = params.get('code'), state = params.get('state'), error = params.get('error');
+  if (!code && !error) return null;
+  history.replaceState(null, '', location.pathname); // never leave the code in the address bar
+  if (error) return error === 'access_denied' ? 'Spotify connection was cancelled.' : `Spotify said: ${error}`;
+  let pkce: { verifier: string; state: string; clientId: string };
+  try { pkce = JSON.parse(sessionStorage.getItem(PKCE_KEY) ?? ''); } catch { return 'Spotify sign-in expired. Try connecting again.'; }
+  sessionStorage.removeItem(PKCE_KEY);
+  if (pkce.state !== state) return 'Spotify sign-in did not match. Try connecting again.';
+  try {
+    const t = await tokenRequest({ grant_type: 'authorization_code', code: code!, redirect_uri: redirectUri(), client_id: pkce.clientId, code_verifier: pkce.verifier });
+    save({ access: t.access_token, refresh: t.refresh_token ?? '', expires: Date.now() + t.expires_in * 1000, clientId: pkce.clientId });
+    return 'Spotify connected. Song names will show while you capture system audio.';
+  } catch (e) {
+    return e instanceof Error ? e.message : 'Spotify sign-in failed.';
+  }
+}
+
+async function accessToken(): Promise<string | null> {
+  const t = load();
+  if (!t) return null;
+  if (Date.now() < t.expires - 60_000) return t.access;
+  try {
+    const r = await tokenRequest({ grant_type: 'refresh_token', refresh_token: t.refresh, client_id: t.clientId });
+    const next = { ...t, access: r.access_token, refresh: r.refresh_token ?? t.refresh, expires: Date.now() + r.expires_in * 1000 };
+    save(next);
+    return next.access;
+  } catch {
+    save(null); // refresh token revoked: ask to connect again
+    return null;
+  }
+}
+
+interface Image { url: string; width: number | null }
+interface Item { name: string; artists?: { name: string }[]; album?: { name: string; images: Image[] }; show?: { name: string; images: Image[] } }
+
+export function parseNowPlaying(data: { is_playing?: boolean; item?: Item | null } | null): NowPlaying | null {
+  const it = data?.item;
+  if (!it?.name) return null;
+  const images = it.album?.images ?? it.show?.images ?? [];
+  const art = [...images].sort((a, b) => Math.abs((a.width ?? 300) - 300) - Math.abs((b.width ?? 300) - 300))[0]?.url ?? null;
+  return {
+    title: it.name,
+    artist: it.artists?.map((a) => a.name).join(', ') ?? it.show?.name ?? '',
+    album: it.album?.name ?? '',
+    art,
+    playing: !!data?.is_playing,
+  };
+}
+
+export async function fetchNowPlaying(): Promise<NowPlaying | null> {
+  const token = await accessToken();
+  if (!token) return null;
+  const res = await fetch('https://api.spotify.com/v1/me/player/currently-playing?additional_types=episode', { headers: { Authorization: `Bearer ${token}` } });
+  if (res.status === 204 || !res.ok) return null;
+  return parseNowPlaying(await res.json());
+}
