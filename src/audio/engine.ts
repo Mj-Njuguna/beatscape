@@ -2,10 +2,12 @@
   AutoGain, BeatDetector, BpmEstimator, N_BANDS, average, bandsFromDb, emptyFrame, makeBandMap, smoothInto,
   type AudioFrame,
 } from './analysis';
+import type { RemoteGroove } from './remote';
 import { DemoBeat } from './demo';
 import { readFileTags, titleFromFileName } from './metadata';
 
-export type SourceKind = 'system' | 'mic' | 'file' | 'demo';
+/** `spotify`: follow Spotify playing on any device; no audio reaches the browser (see RemoteGroove). */
+export type SourceKind = 'system' | 'mic' | 'file' | 'demo' | 'spotify';
 
 export interface TrackInfo {
   title: string;
@@ -59,6 +61,8 @@ export class AudioEngine {
   private stream: MediaStream | null = null;
   private streamNode: MediaStreamAudioSourceNode | null = null;
   private demo: DemoBeat | null = null;
+  private remote: RemoteGroove | null = null;
+  private remotePos: () => number | null = () => null;
   readonly player: HTMLAudioElement;
   private playerNode: MediaElementAudioSourceNode | null = null;
   private playlist: File[] = [];
@@ -102,6 +106,7 @@ export class AudioEngine {
       mic: md && 'getUserMedia' in md ? null : 'This browser does not allow microphone access.',
       file: null,
       demo: null,
+      spotify: null,
     };
   }
 
@@ -164,6 +169,15 @@ export class AudioEngine {
     this.setTrack({ title: 'Demo beat', artist: `Built in, ${this.demo.bpm} BPM` });
   }
 
+  /** Follow music playing elsewhere (Spotify on another device): frames come from `groove`. */
+  async useRemote(groove: RemoteGroove, position: () => number | null): Promise<void> {
+    await this.stop();
+    this.remote = groove;
+    this.remotePos = position;
+    this.kind = 'spotify';
+    this.setTrack({ title: 'Waiting for Spotify', artist: 'Play something on any of your devices' });
+  }
+
   private async attachStream(stream: MediaStream, kind: SourceKind): Promise<void> {
     await this.stop();
     await this.ctx.resume();
@@ -210,7 +224,7 @@ export class AudioEngine {
   }
 
   get hasPlaylist(): boolean { return this.kind === 'file'; }
-  get paused(): boolean { return this.kind === 'file' ? this.player.paused : this.kind === 'demo' ? !!this.demo?.paused : false; }
+  get paused(): boolean { return this.kind === 'file' ? this.player.paused : this.kind === 'demo' ? !!this.demo?.paused : this.kind === 'spotify' ? !this.remote?.playing : false; }
 
   togglePlay(): void {
     if (this.kind === 'file') { if (this.player.paused) void this.player.play(); else this.player.pause(); }
@@ -228,6 +242,7 @@ export class AudioEngine {
     this.streamNode = null;
     this.demo?.stop();
     this.demo = null;
+    this.remote = null;
     if (this.playerNode) { this.player.pause(); this.playerNode.disconnect(); }
     try { this.input.disconnect(this.ctx.destination); } catch { /* not connected */ }
     this.kind = null;
@@ -249,6 +264,10 @@ export class AudioEngine {
     f.t = t;
     this.lastT = t;
     const { sensitivity, smoothing, beatSensitivity } = this.tuning;
+    if (this.kind === 'spotify' && this.remote) {
+      this.remote.fill(f, f.dt, this.remotePos(), sensitivity);
+      return f;
+    }
 
     this.mono.getFloatFrequencyData(this.db);
     bandsFromDb(this.db, this.bandMap, this.raw);

@@ -9,7 +9,7 @@ describe('Spotify now playing', () => {
       progress_ms: 61_000,
       item: { name: 'Love Nwantiti', duration_ms: 145_000, artists: [{ name: 'CKay' }, { name: 'Joeboy' }], album: { name: 'CKay the First', images: [{ url: 'big', width: 640 }, { url: 'mid', width: 300 }, { url: 'small', width: 64 }] } },
     });
-    expect(np).toEqual({ title: 'Love Nwantiti', artist: 'CKay, Joeboy', album: 'CKay the First', art: 'mid', artLarge: 'big', playing: true, progressMs: 61_000, durationMs: 145_000 });
+    expect(np).toEqual({ title: 'Love Nwantiti', artist: 'CKay, Joeboy', album: 'CKay the First', art: 'mid', artLarge: 'big', playing: true, progressMs: 61_000, durationMs: 145_000, id: null, device: '' });
   });
   it('handles podcasts and nothing playing', () => {
     expect(parseNowPlaying({ item: { name: 'Episode 12', show: { name: 'The Show', images: [] } } })?.artist).toBe('The Show');

@@ -14,6 +14,19 @@ export interface NowPlaying {
   /** position and length of the song when Spotify answered */
   progressMs: number;
   durationMs: number;
+  /** Spotify's track id (for beat data), null for local files and some episodes */
+  id: string | null;
+  /** the device Spotify is playing on, e.g. "Kitchen speaker" (empty when unknown) */
+  device: string;
+}
+
+/** Beat data for a song, when Spotify still shares it with this app (times in seconds). */
+export interface Analysis {
+  tempo: number;
+  beats: Float32Array;
+  segStart: Float32Array;
+  /** loudness 0..1 per segment */
+  segLoud: Float32Array;
 }
 
 interface Tokens { access: string; refresh: string; expires: number; clientId: string }
@@ -91,7 +104,7 @@ export async function completeSignIn(): Promise<string | null> {
   try {
     const t = await tokenRequest({ grant_type: 'authorization_code', code: code!, redirect_uri: redirectUri(), client_id: pkce.clientId, code_verifier: pkce.verifier });
     save({ access: t.access_token, refresh: t.refresh_token ?? '', expires: Date.now() + t.expires_in * 1000, clientId: pkce.clientId });
-    return 'Spotify connected. Song names will show while you capture system audio.';
+    return 'Spotify connected.';
   } catch (e) {
     return e instanceof Error ? e.message : 'Spotify sign-in failed.';
   }
@@ -113,14 +126,14 @@ async function accessToken(): Promise<string | null> {
 }
 
 interface Image { url: string; width: number | null }
-interface Item { name: string; duration_ms?: number; artists?: { name: string }[]; album?: { name: string; images: Image[] }; show?: { name: string; images: Image[] } }
+interface Item { id?: string | null; name: string; duration_ms?: number; artists?: { name: string }[]; album?: { name: string; images: Image[] }; show?: { name: string; images: Image[] } }
 
 /** The image closest to `size` pixels wide. */
 function pick(images: Image[], size: number): string | null {
   return [...images].sort((a, b) => Math.abs((a.width ?? size) - size) - Math.abs((b.width ?? size) - size))[0]?.url ?? null;
 }
 
-export function parseNowPlaying(data: { is_playing?: boolean; progress_ms?: number | null; item?: Item | null } | null): NowPlaying | null {
+export function parseNowPlaying(data: { is_playing?: boolean; progress_ms?: number | null; item?: Item | null; device?: { name?: string } | null } | null): NowPlaying | null {
   const it = data?.item;
   if (!it?.name) return null;
   const images = it.album?.images ?? it.show?.images ?? [];
@@ -133,13 +146,46 @@ export function parseNowPlaying(data: { is_playing?: boolean; progress_ms?: numb
     playing: !!data?.is_playing,
     progressMs: Math.max(0, data?.progress_ms ?? 0),
     durationMs: Math.max(0, it.duration_ms ?? 0),
+    id: it.id ?? null,
+    device: data?.device?.name ?? '',
   };
+}
+
+interface RawAnalysis { track?: { tempo?: number }; beats?: { start: number }[]; segments?: { start: number; loudness_max: number }[] }
+
+export function parseAnalysis(a: RawAnalysis): Analysis | null {
+  const tempo = a.track?.tempo ?? 0;
+  if (!tempo || !a.beats?.length) return null;
+  const segs = a.segments ?? [];
+  return {
+    tempo,
+    beats: Float32Array.from(a.beats.map((b) => b.start)),
+    segStart: Float32Array.from(segs.map((s) => s.start)),
+    // -40 dB (quiet) .. 0 dB (loud) mapped to 0..1
+    segLoud: Float32Array.from(segs.map((s) => Math.min(1, Math.max(0, (s.loudness_max + 40) / 40)))),
+  };
+}
+
+/** Spotify stopped sharing beat data with apps created after November 2024; once refused, stop asking. */
+let analysisRefused = false;
+
+export async function fetchAnalysis(id: string): Promise<Analysis | null> {
+  if (analysisRefused) return null;
+  const token = await accessToken();
+  if (!token) return null;
+  try {
+    const res = await fetch(`https://api.spotify.com/v1/audio-analysis/${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${token}` } });
+    if (res.status === 403 || res.status === 401) { analysisRefused = true; return null; }
+    if (!res.ok) return null;
+    return parseAnalysis(await res.json());
+  } catch { return null; }
 }
 
 export async function fetchNowPlaying(): Promise<NowPlaying | null> {
   const token = await accessToken();
   if (!token) return null;
-  const res = await fetch('https://api.spotify.com/v1/me/player/currently-playing?additional_types=episode', { headers: { Authorization: `Bearer ${token}` } });
+  // the player endpoint covers every device on the account (phone, speaker, TV), and names it
+  const res = await fetch('https://api.spotify.com/v1/me/player?additional_types=episode', { headers: { Authorization: `Bearer ${token}` } });
   if (res.status === 204 || !res.ok) return null;
   return parseNowPlaying(await res.json());
 }

@@ -24,6 +24,8 @@ export interface Settings {
   showFps: boolean;
   /** the whole stage thumps (a slight zoom) on each beat */
   beatKick: boolean;
+  /** the Spotify card stays on screen when the controls hide */
+  pinNowPlaying: boolean;
   hideControlsAfter: number;
   sceneParams: Record<string, Record<string, number | boolean>>;
   /** the person's own Spotify app Client ID (public identifier, not a secret); empty when unused */
@@ -47,6 +49,7 @@ export const DEFAULTS: Settings = {
   quality: 'auto',
   showFps: false,
   beatKick: true,
+  pinNowPlaying: false,
   hideControlsAfter: 3,
   sceneParams: {},
   spotifyClientId: '',
@@ -97,6 +100,7 @@ export function sanitize(input: unknown): Settings {
     quality: oneOf(o.quality, ['auto', 'low', 'medium', 'high'] as const, DEFAULTS.quality),
     showFps: typeof o.showFps === 'boolean' ? o.showFps : DEFAULTS.showFps,
     beatKick: typeof o.beatKick === 'boolean' ? o.beatKick : DEFAULTS.beatKick,
+    pinNowPlaying: typeof o.pinNowPlaying === 'boolean' ? o.pinNowPlaying : DEFAULTS.pinNowPlaying,
     hideControlsAfter: range(o.hideControlsAfter, 1, 30, DEFAULTS.hideControlsAfter),
     sceneParams: sp,
     spotifyClientId: typeof o.spotifyClientId === 'string' && /^[0-9a-f]{32}$/i.test(o.spotifyClientId) ? o.spotifyClientId : '',

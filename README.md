@@ -13,19 +13,21 @@ A free, open-source music visualiser made for desktops and big screens. Put musi
 
 ## Privacy
 
-beatscape has no accounts, no analytics and no server. Audio is analysed in your browser and never leaves your device. Settings and saved looks are kept in your browser's local storage only.
+beatscape has no accounts, no analytics and no server. Audio is analysed in your browser and never leaves your device. Settings, saved looks and where you left off (so a reload brings you back to the same screen) are kept in your browser's local storage only.
 
-The optional Spotify connection (for song names, see below) talks directly from your browser to Spotify using your own Spotify app. Its sign-in token is stored only in your browser, and **Disconnect** removes it.
+The optional Spotify connection (see below) talks directly from your browser to Spotify using your own Spotify app. Its sign-in token is stored only in your browser, and **Disconnect** removes it.
 
-## Song names
+## Spotify and song names
 
 - **Your own files:** title, artist, album and cover art are read from the file's tags (MP3 and FLAC), falling back to a tidied file name.
-- **System audio from Spotify:** browsers can't see what other apps are playing, so beatscape can ask Spotify instead:
+- **Spotify:** connect it from the start screen (**Connect Spotify**) or from **Tune → Spotify**:
   1. Create a free app at [developer.spotify.com](https://developer.spotify.com/dashboard) and choose *Web API*.
-  2. Add the Redirect URI shown in **Tune → Song names** (for the live app, `https://mj-njuguna.github.io/beatscape/`).
-  3. Paste the app's Client ID into **Tune → Song names** and press **Connect Spotify**.
+  2. Add the Redirect URI shown in the form (for the live app, `https://mj-njuguna.github.io/beatscape/`).
+  3. Paste the app's Client ID and press **Connect Spotify**. After signing in you land straight on the visuals.
 
-  While you capture system audio, the current song, artist and album art then appear on screen, with its progress. Move the mouse to see a small card at the top right; click it for a full now-playing view with a clock, and double-click that view (or press its minimise button, or Back) to shrink it again.
+  **Follow Spotify** then drives the visuals from Spotify playing on any of your devices (a phone, a speaker, another computer), with the song, its cover, progress and the device's name. No audio reaches the browser in this mode, so the beat is generated to follow play, pause and song changes; Spotify only shares per-song beat data with apps created before November 2024, and beatscape uses it when it is available. For visuals that match the beat exactly, use **Use a microphone** near the speaker: the song names still come from Spotify.
+
+  Move the mouse to see a small card at the top right. **Pin** it to keep it on screen when the controls hide, full screen included. Click it for a full now-playing view with a clock; double-click that view (or press its minimise button, or Back) to shrink it again.
 
 ## Using it
 
@@ -40,7 +42,7 @@ The optional Spotify connection (for song names, see below) talks directly from 
 | --- | --- |
 | ← → | Previous or next scene (when controls are hidden) |
 | Enter, ↑ ↓ | Show controls |
-| 1 to 4 | Pick a source (on the start screen) |
+| 1 to 5 | Pick a source (on the start screen) |
 | 1 to 9, 0 | Jump to a scene |
 | [ ] | Previous or next Milkdrop preset |
 | C | Next colours |
@@ -50,6 +52,7 @@ The optional Spotify connection (for song names, see below) talks directly from 
 | T | Open or close Tune |
 | H | Hide or show controls |
 | Esc or Back | Close, then hide controls |
+| Home | Back to the start screen |
 
 ## Development
 

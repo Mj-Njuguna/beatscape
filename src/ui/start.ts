@@ -1,6 +1,9 @@
 import { AudioEngine, type SourceKind } from '../audio/engine';
+import * as spotify from '../audio/spotify';
+import type { SettingsStore } from '../state/settings';
 import { h } from './dom';
 import { roll } from './motion';
+import { connectWithSaved, spotifyConnectForm } from './spotifyform';
 
 export const REPO_URL = 'https://github.com/Mj-Njuguna/beatscape';
 
@@ -11,7 +14,13 @@ const COPY: SourceCopy[] = [
   { kind: 'mic', title: 'Use a microphone', desc: 'Listens to the room, so it follows any speaker or TV.', gel: '#e8467c' },
   { kind: 'file', title: 'Play your own files', desc: 'Choose audio files, or drop them anywhere on the page.', gel: '#3fd5e0' },
   { kind: 'demo', title: 'Try the demo beat', desc: 'A built-in groove. No permissions needed.', gel: '#7a5cff' },
+  { kind: 'spotify', title: 'Connect Spotify', desc: '', gel: '#6ef2b6' },
 ];
+
+const SPOTIFY_COPY = {
+  off: { title: 'Connect Spotify', desc: 'Follow what is playing on your phone, a speaker or this computer, with song names and cover art.' },
+  on: { title: 'Follow Spotify', desc: 'Connected. The visuals follow Spotify on any of your devices, your phone or a speaker included.' },
+};
 
 /** How long the curtain takes to lift or drop (matches --t-page). */
 const CURTAIN_MS = 900;
@@ -41,9 +50,12 @@ export class StartScreen {
   private fileInput: HTMLInputElement;
   private buttons: HTMLButtonElement[];
   private leaveTimer = 0;
+  private spotifyTitle!: HTMLElement;
+  private spotifyDesc!: HTMLElement;
+  private connectArea: HTMLElement;
 
   /** `introDelay`: when (ms) the entrance should start, so it can follow the count-in. */
-  constructor(private choose: (kind: SourceKind, files?: File[]) => Promise<void>, private close: () => void, introDelay = 0) {
+  constructor(private choose: (kind: SourceKind, files?: File[]) => Promise<void>, private close: () => void, introDelay: number, private store: SettingsStore, private notify: (message: string) => void) {
     const support = AudioEngine.support();
     this.fileInput = h('input', { type: 'file', accept: 'audio/*', multiple: true, class: 'sr', tabIndex: -1, 'aria-hidden': 'true' });
     this.fileInput.addEventListener('change', () => {
@@ -64,11 +76,12 @@ export class StartScreen {
       const reason = support[c.kind];
       const b = h('button', {
         class: 'source', disabled: !!reason, 'data-source': c.kind, title: reason ?? '',
-        on: { click: () => (c.kind === 'file' ? this.fileInput.click() : void this.run(c.kind)) },
+        on: { click: () => (c.kind === 'file' ? this.fileInput.click() : c.kind === 'spotify' ? void this.spotifyRow() : void this.run(c.kind)) },
       },
       h('span', { class: 'key', 'aria-hidden': 'true' }, h('span', { class: 'num' }, String(n + 1)), h('span', { class: 'dot' })),
       h('span', { class: 'title' }, c.title),
       h('span', { class: 'desc' }, reason ?? c.desc));
+      if (c.kind === 'spotify') { this.spotifyTitle = b.querySelector('.title')!; this.spotifyDesc = b.querySelector('.desc')!; }
       b.style.setProperty('--gel', c.gel);
       b.style.setProperty('--n', String(n)); // staggered entrance order
       return b;
@@ -77,6 +90,7 @@ export class StartScreen {
       h('div', { class: 'start-inner' },
         this.wordmark,
         h('ul', { class: 'sources', 'aria-label': 'Pick what to listen to' }, ...this.buttons.map((b) => h('li', {}, b))),
+        this.connectArea = h('div', { class: 'start-connect', hidden: true }, spotifyConnectForm(store, notify)),
         h('div', { class: 'start-actions' }, this.keep, this.error),
         h('footer', { class: 'start-meta' },
           h('p', {}, 'Music you can see, made for big screens.'),
@@ -87,6 +101,25 @@ export class StartScreen {
     for (const layer of [this.el, this.back]) layer.style.setProperty('--intro-delay', `${introDelay}ms`);
     // the entrance plays once; reopening the screen later should not replay it
     window.setTimeout(() => { this.el.classList.remove('intro'); this.back.classList.remove('intro'); }, introDelay + 2200);
+    this.refreshSpotify();
+  }
+
+  /** The Spotify row follows Spotify once connected; before that it connects (asking for a Client ID if needed). */
+  private async spotifyRow(): Promise<void> {
+    if (spotify.isConnected()) { await this.run('spotify'); return; }
+    try {
+      if (await connectWithSaved(this.store)) return; // off to Spotify's sign-in page
+    } catch (e) { this.notify(e instanceof Error ? e.message : 'Could not connect to Spotify.'); }
+    this.connectArea.hidden = !this.connectArea.hidden;
+    if (!this.connectArea.hidden) this.connectArea.querySelector('input')?.focus();
+  }
+
+  /** Updates the Spotify row after connecting or disconnecting. */
+  refreshSpotify(): void {
+    const copy = spotify.isConnected() ? SPOTIFY_COPY.on : SPOTIFY_COPY.off;
+    this.spotifyTitle.textContent = copy.title;
+    this.spotifyDesc.textContent = copy.desc;
+    if (spotify.isConnected()) this.connectArea.hidden = true;
   }
 
   private async run(kind: SourceKind, files?: File[]): Promise<void> {
@@ -98,7 +131,7 @@ export class StartScreen {
     }
   }
 
-  /** Number keys pick a source (1 to 4), which also suits TV remotes with a number pad. */
+  /** Number keys pick a source (1 to 5), which also suits TV remotes with a number pad. */
   pick(n: number): boolean {
     const b = this.buttons[n - 1];
     if (!b || b.disabled) return false;

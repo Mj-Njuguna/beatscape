@@ -4,7 +4,9 @@ import * as spotify from './audio/spotify';
 import { PALETTES, resolvePalette } from './scenes/palettes';
 import { SCENES, sceneById, sceneKey } from './scenes/registry';
 import { paramValues, type Scene, type SceneDef } from './scenes/types';
+import { RemoteGroove } from './audio/remote';
 import { nowPlaying } from './state/nowplaying';
+import { loadSession, saveSession } from './state/session';
 import { loadPresets } from './state/presets';
 import { SettingsStore, type Settings } from './state/settings';
 import { download, h } from './ui/dom';
@@ -45,6 +47,12 @@ export class App {
   /** the rail plus the Spotify card and view: everything the arrow keys move through while controls show */
   private hud: HTMLElement;
   private stillTimer = 0;
+  /** drives the visuals when following Spotify on another device */
+  private groove = new RemoteGroove();
+  /** where the person was before this page loaded */
+  private session = loadSession();
+  private restoreNp = false;
+  private resumeEl = h('div', { class: 'resume', hidden: true, role: 'status' });
   private kick = 0;
   private toastEl = h('div', { class: 'toast gone', role: 'status' });
   private fpsEl = h('div', { class: 'fps', hidden: true });
@@ -67,10 +75,11 @@ export class App {
   constructor(root: HTMLElement) {
     // the count-in (first visit per session) lifts away just as the start screen's entrance begins
     const lift = countIn();
-    this.start = new StartScreen((k, f) => this.chooseSource(k, f), () => { this.start.hide(); this.showChrome(); }, lift ? lift + 200 : 80);
+    this.start = new StartScreen((k, f) => this.chooseSource(k, f), () => this.leaveHome(), lift ? lift + 200 : 80, this.store, (m) => this.toast(m));
     this.rail = new Rail({
       chooseScene: (id) => this.setScene(id, true),
-      changeSource: () => { this.panel.hide(); this.start.show(this.engine.kind !== null); },
+      home: () => this.goHome(),
+      changeSource: () => this.goHome(),
       openTune: () => this.togglePanel(),
       toggleFullscreen: () => this.toggleFullscreen(),
       togglePlay: () => { this.engine.togglePlay(); this.rail.setPaused(this.engine.paused); },
@@ -82,20 +91,27 @@ export class App {
       toggleRecording: () => this.toggleRecording(),
       isRecording: () => this.recorder?.state === 'recording',
       notify: (m) => this.toast(m),
+      spotifyChanged: () => { this.start.refreshSpotify(); this.pollSpotify(); },
       close: () => this.closePanel(),
     });
     this.hud = h('div', { class: 'hud' }, this.rail.el, this.np.card, this.np.stage);
     this.np.onToggle = (open) => {
       document.body.classList.toggle('np-open', open);
       this.np.setCardShown(!open);
-      if (!open && !this.chromeHidden) this.np.card.focus({ preventScroll: true });
+      if (!open && !this.chromeHidden) this.np.focusCard();
+      saveSession({ npOpen: open });
       this.showChrome();
     };
+    this.np.setPinned(this.store.value.pinNowPlaying);
+    this.np.onPin = (pinned) => {
+      this.store.update({ pinNowPlaying: pinned });
+      this.toast(pinned ? 'Pinned. The song stays on screen, even in full screen.' : 'Unpinned. The song hides with the controls.');
+    };
     this.applyAccent(this.store.value);
-    root.append(this.stage, this.track.el, this.hud, this.panel.el, this.start.back, this.start.el, this.toastEl, this.fpsEl, this.dropEl);
+    root.append(this.stage, this.track.el, this.hud, this.resumeEl, this.panel.el, this.start.back, this.start.el, this.toastEl, this.fpsEl, this.dropEl);
 
     this.engine.onTrackChange = (t) => this.showTrack(t);
-    this.engine.onSourceEnded = (m) => { this.rail.setSource(null); this.start.show(false); this.start.showError(m); };
+    this.engine.onSourceEnded = (m) => { this.rail.setSource(null); this.start.show(false); this.start.showError(m); saveSession({ screen: 'home', source: null }); };
     this.applyTuning(this.store.value);
     this.store.subscribe((s, changed) => this.onSettings(s, changed));
     this.fpsEl.hidden = !this.store.value.showFps;
@@ -106,16 +122,94 @@ export class App {
     void this.setScene(this.sceneDef.id, false);
     this.start.show(false);
     requestAnimationFrame((t) => this.loop(t));
-    // returning from Spotify's sign-in page
-    void spotify.completeSignIn().then((msg) => { if (msg) { this.toast(msg); if (spotify.isConnected()) this.panel.show('songs'); } });
+    // returning from Spotify's sign-in page goes straight to the visuals, following Spotify;
+    // otherwise pick up where the person left off before the reload
+    void spotify.completeSignIn().then((msg) => {
+      this.start.refreshSpotify();
+      if (msg && spotify.isConnected()) {
+        this.chooseSource('spotify')
+          .then(() => this.toast('Spotify connected. The visuals now follow what is playing, on any of your devices.'))
+          .catch((e) => this.start.showError(e instanceof Error ? e.message : String(e)));
+        return;
+      }
+      if (msg) this.toast(msg);
+      this.restoreSession();
+    });
+  }
+
+  // ---------------------------------------------------------------- screens and reloads
+  /** Back to the start screen; the music keeps playing. */
+  private goHome(): void {
+    this.panel.hide();
+    this.np.close();
+    this.cancelResume();
+    this.start.show(this.engine.kind !== null);
+    saveSession({ screen: 'home' });
+  }
+
+  /** From the start screen to the visuals, keeping the current source. */
+  private leaveHome(): void {
+    this.start.hide();
+    this.showChrome();
+    saveSession({ screen: 'visual' });
+  }
+
+  private restoreSession(): void {
+    const { screen, source, npOpen } = this.session;
+    this.restoreNp = npOpen;
+    if (screen !== 'visual' || !source) return;
+    if (source === 'spotify') {
+      if (spotify.isConnected()) void this.chooseSource('spotify').catch(() => this.start.show(false));
+      return;
+    }
+    if (source === 'file') { this.start.showError('Choose your files again to keep playing. Browsers do not keep them across reloads.'); return; }
+    this.awaitResume(source);
+  }
+
+  private resumeHandler: ((e: Event) => void) | null = null;
+
+  /**
+   * Browsers only start sound, the microphone or screen sharing after a click or key press, so after
+   * a reload the visuals come back at once and the source resumes on the first touch.
+   */
+  private awaitResume(kind: SourceKind): void {
+    const label = { system: 'system audio', mic: 'the microphone', demo: 'the demo beat', file: 'your files', spotify: 'Spotify' }[kind];
+    this.start.hide();
+    this.rail.setSource(kind);
+    this.resumeEl.replaceChildren(h('span', { class: 'dot', 'aria-hidden': 'true' }), `Click or press any key to resume ${label}`);
+    this.resumeEl.hidden = false;
+    this.resumeHandler = (e: Event) => {
+      if (e instanceof KeyboardEvent && isBackKey(e)) return; // Back goes home instead (handled in onKey)
+      this.cancelResume();
+      this.chooseSource(kind).catch((err) => {
+        this.start.show(false);
+        this.start.showError(err instanceof Error ? err.message : String(err));
+      });
+    };
+    window.addEventListener('pointerdown', this.resumeHandler, { capture: true });
+    window.addEventListener('keydown', this.resumeHandler, { capture: true });
+  }
+
+  private cancelResume(): void {
+    this.resumeEl.hidden = true;
+    if (!this.resumeHandler) return;
+    window.removeEventListener('pointerdown', this.resumeHandler, { capture: true });
+    window.removeEventListener('keydown', this.resumeHandler, { capture: true });
+    this.resumeHandler = null;
   }
 
   // ---------------------------------------------------------------- sources
   private async chooseSource(kind: SourceKind, files?: File[]): Promise<void> {
+    this.cancelResume();
     if (kind === 'system') await this.engine.useSystemAudio();
     else if (kind === 'mic') await this.engine.useMicrophone();
     else if (kind === 'file') await this.engine.useFiles(files ?? []);
-    else await this.engine.useDemo();
+    else if (kind === 'spotify') {
+      if (!spotify.isConnected()) throw new SourceError('Connect Spotify first.');
+      this.groove.playing = false;
+      await this.engine.useRemote(this.groove, () => { const p = this.np.progress(); return p ? p.elapsed / 1000 : null; });
+    } else await this.engine.useDemo();
+    saveSession({ screen: 'visual', source: kind });
     this.delay.clear();
     this.rail.setSource(kind);
     this.rail.setPaused(this.engine.paused);
@@ -130,14 +224,19 @@ export class App {
     this.sourceTrack = t;
     if (!this.spotifyKey) nowPlaying.set({ title: t.title, artist: t.artist, art: t.art ?? null });
     // while Spotify is answering for system/mic capture, its song info wins over the generic source label
-    if (this.spotifyKey && (this.engine.kind === 'system' || this.engine.kind === 'mic')) return;
+    if (this.spotifyKey && this.spotifyLive) return;
     this.track.show(t, !this.reducedMotion);
   }
 
-  /** While capturing system audio or the mic, ask Spotify what is playing every few seconds. */
+  /** Sources whose song info can come from Spotify: capture, the microphone, and following Spotify. */
+  private get spotifyLive(): boolean {
+    return this.engine.kind === 'system' || this.engine.kind === 'mic' || this.engine.kind === 'spotify';
+  }
+
+  /** While capturing, listening or following Spotify, ask Spotify what is playing every few seconds. */
   private pollSpotify(): void {
     clearTimeout(this.spotifyTimer);
-    const live = this.engine.kind === 'system' || this.engine.kind === 'mic';
+    const live = this.spotifyLive;
     if (!live || !spotify.isConnected()) {
       if (this.spotifyKey) { this.spotifyKey = ''; this.track.show(this.sourceTrack, !this.reducedMotion); }
       this.np.update(null);
@@ -149,15 +248,22 @@ export class App {
       .then((np) => {
         this.np.update(np); // every answer: keeps progress and play/pause in sync
         this.np.setCardShown(true);
+        if (this.restoreNp && np) { this.restoreNp = false; this.np.open(); }
+        if (this.engine.kind === 'spotify') { this.groove.playing = !!np?.playing; this.rail.setPaused(this.engine.paused); }
         const key = np ? `${np.title}|${np.artist}` : '';
         if (key === this.spotifyKey) return;
         this.spotifyKey = key;
+        if (np) {
+          // a new song: keep time with it, exactly when Spotify still shares its beats
+          this.groove.setTrack(np.id, null);
+          if (np.id) void spotify.fetchAnalysis(np.id).then((a) => { if (a && this.spotifyKey === key) this.groove.setTrack(np.id, a); });
+        }
         const info = np ? { title: np.title, artist: np.artist, album: np.album, art: np.art } : this.sourceTrack;
         nowPlaying.set({ title: info.title, artist: info.artist, art: info.art ?? null });
         this.track.show(info, !this.reducedMotion);
       })
       .catch(() => { /* offline or rate-limited: try again next round */ })
-      .finally(() => { if (document.visibilityState === 'visible') this.spotifyTimer = window.setTimeout(() => this.pollSpotify(), 5000); });
+      .finally(() => { if (document.visibilityState === 'visible') this.spotifyTimer = window.setTimeout(() => this.pollSpotify(), this.engine.kind === 'spotify' ? 3000 : 5000); });
   }
 
   // ---------------------------------------------------------------- scenes
@@ -346,7 +452,8 @@ export class App {
       e.preventDefault();
       if (this.panel.open) this.closePanel();
       else if (this.np.isOpen) this.np.close();
-      else if (this.start.visible && this.engine.kind) { this.start.hide(); this.showChrome(); }
+      else if (this.start.visible && this.engine.kind) this.leaveHome();
+      else if (this.resumeHandler) this.goHome();
       else if (!this.chromeHidden) this.hideChrome();
       return;
     }
@@ -370,7 +477,7 @@ export class App {
     }
     if (!layer && e.key === 'Enter') { e.preventDefault(); this.showChrome(); this.rail.focusActiveScene(); return; }
     if (this.start.visible) {
-      if (/^[1-4]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey && this.start.pick(Number(e.key))) e.preventDefault();
+      if (/^[1-5]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey && this.start.pick(Number(e.key))) e.preventDefault();
       return;
     }
 
@@ -380,6 +487,7 @@ export class App {
       case 'f': void this.toggleFullscreen(); break;
       case 't': this.togglePanel(); break;
       case 'h': if (this.chromeHidden) this.showChrome(); else this.hideChrome(); break;
+      case 'home': this.goHome(); break;
       case 'c': this.nextPalette(); break;
       case 'r': this.randomise(); break;
       case '?': this.togglePanel('keys'); break;
