@@ -93,6 +93,7 @@ export class App {
       toggleRecording: () => this.toggleRecording(),
       isRecording: () => this.recorder?.state === 'recording',
       notify: (m) => this.toast(m),
+      speakerDelay: () => (this.engine.kind === 'file' || this.engine.kind === 'demo' ? this.engine.outputLatencyMs : null),
       spotifyChanged: () => { this.start.refreshSpotify(); this.pollSpotify(); },
       close: () => this.closePanel(),
     });
@@ -609,9 +610,10 @@ export class App {
     if (this.engine.kind === null) frame = this.idle(t);
     else {
       const live = this.engine.analyse();
-      if (s.delayMs > 0) {
+      const delayMs = this.visualDelayMs(s);
+      if (delayMs > 0) {
         this.delay.push(live);
-        frame = this.delay.take(live.t, s.delayMs) ?? { ...this.lastFrame, beat: false, dt: live.dt };
+        frame = this.delay.take(live.t, delayMs) ?? { ...this.lastFrame, beat: false, dt: live.dt };
       } else frame = live;
     }
     this.lastFrame = frame;
@@ -639,7 +641,8 @@ export class App {
   private updateKick(f: AudioFrame, s: Readonly<Settings>): void {
     if (!s.beatKick || this.reducedMotion || this.engine.kind === null) return;
     const before = this.kick;
-    this.kick = Math.max(this.kick * Math.exp(-f.dt * 9), f.beat ? 1 : 0);
+    // follows the kick drum itself; on a locked beat without a kick, a softer thump keeps the grid
+    this.kick = Math.max(this.kick * Math.exp(-f.dt * 9), f.kick, f.beat ? 0.6 : 0);
     if (Math.abs(this.kick - before) > 0.002 || (this.kick < 0.002 && before >= 0.002)) {
       // on the canvases (their own `scale`), so it never fights the stage's glide behind the wordmark
       this.stage.style.setProperty('--kick', this.kick < 0.002 ? '1' : (1 + 0.022 * this.kick).toFixed(4));
@@ -673,9 +676,21 @@ export class App {
       (s.trackDisplay === 'always' || (s.trackDisplay === 'change' && (sinceChange < 9000 || !this.chromeHidden)));
     this.track.setVisible(show);
     if (show && !this.reducedMotion) this.track.breathe(f.bass, f.pulse);
-    if (!this.chromeHidden && this.engine.kind !== null && !this.reducedMotion) this.rail.pulse(f.pulse);
+    if (!this.chromeHidden && this.engine.kind !== null) {
+      if (!this.reducedMotion) this.rail.pulse(f.pulse);
+      this.rail.setTempo(f.locked ? f.bpm : null, f.beat);
+    }
     this.start.frame(f.bands, f.pulse, !this.reducedMotion);
     this.updateHeroFocus();
+  }
+
+  /**
+   * How long to hold the visuals back so they land with the sound: the speakers' own delay, which the
+   * browser reports for sources played here (files and the demo), plus the person's Sync delay.
+   */
+  private visualDelayMs(s: Readonly<Settings>): number {
+    const own = this.engine.kind === 'file' || this.engine.kind === 'demo' ? this.engine.outputLatencyMs : 0;
+    return s.delayMs + own;
   }
 
   private updateCycle(f: AudioFrame, s: Readonly<Settings>): void {
@@ -684,7 +699,10 @@ export class App {
     if (f.active) this.secondsSinceSwitch += f.dt;
     const beats = CYCLE_BEATS[s.autoCycle];
     const secs = CYCLE_SECONDS[s.autoCycle];
-    if ((beats && this.beatsSinceSwitch >= beats) || (secs && this.secondsSinceSwitch >= secs)) this.stepScene(1);
+    // with the beat clock locked, a change waits for the next downbeat, so it lands with the phrase
+    const onDownbeat = !f.locked || (f.beat && f.barBeat === 0);
+    const due = (beats && this.beatsSinceSwitch >= beats) || (secs && this.secondsSinceSwitch >= secs);
+    if (due && (onDownbeat || this.beatsSinceSwitch >= (beats ?? 0) + 8)) this.stepScene(1);
   }
 
   private updateQuality(dt: number, s: Readonly<Settings>): void {

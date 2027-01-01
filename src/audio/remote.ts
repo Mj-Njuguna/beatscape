@@ -100,5 +100,12 @@ export class RemoteGroove {
       f.waveR[j] = w * 0.9 + 0.1 * gain * Math.sin(j * 0.07 + this.t * 5);
     }
     f.active = this.level > 0.05;
+    // the generated groove knows its own drums and grid exactly
+    f.kick = kick * this.level;
+    f.snare = snare * this.level;
+    f.hat = hat * this.level;
+    f.phase = this.playing ? Math.min(1, this.sinceBeat / period) : 0;
+    f.barBeat = this.beatNo % 4;
+    f.locked = this.playing;
   }
 }

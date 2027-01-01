@@ -13,9 +13,9 @@ class Scope extends Canvas2DScene {
     this.clear(rc, p.persistence as number);
     this.hue = (this.hue + f.dt * 0.05 * (0.5 + rc.speed)) % 1;
     const gain = 0.9 + 2.2 * (1 - f.energy * 0.6);
-    g.lineWidth = (p.thickness as number) * pr * (1 + f.pulse * 0.6);
+    g.lineWidth = (p.thickness as number) * pr * (1 + f.kick * 0.8);
     g.lineJoin = 'round';
-    g.strokeStyle = css(rc.palette, 0.6 + this.hue * 0.4, 0.95, 0.15 + f.pulse * 0.3);
+    g.strokeStyle = css(rc.palette, 0.6 + this.hue * 0.4, 0.95, 0.15 + f.snare * 0.4);
     g.beginPath();
     const n = f.wave.length;
     if (p.xy) {

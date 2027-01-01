@@ -24,7 +24,8 @@ void main() {
   vec3 lines = pal(0.55 + 0.4 * fract(ringIdx * 0.13)) * max(lineS, lineR) * (0.45 + 1.3 * band(fract(z * 0.04)));
   vec3 col = wall * 0.75 + lines;
   col *= smoothstep(0.0, 0.35, r);                                       // the far end fades into darkness
-  col += pal(0.95) * exp(-r * 9.0) * (0.25 + uBass * 1.1 + uPulse * 0.8); // light at the end of the tunnel
+  col += pal(0.95) * exp(-r * 9.0) * (0.25 + uBass * 0.8 + uKick * 1.2); // light at the end of the tunnel flares on the kick
+  col += lines * uSnare * 0.6;                                             // the wall lines flash on the snare
   col *= 0.8 + uGlow * 0.45;
   outColor = vec4(min(col, vec3(1.0)), 1.0);
 }`;
@@ -48,7 +49,7 @@ void main() {
   vec3 base = mix(uBg, pal(0.12 + n * 0.5 + uTime * 0.01), smoothstep(0.42, 0.82, n));
   vec3 col = base * (0.35 + 0.55 * rings * (0.25 + band(fract(a / seg)) * 0.9));
   col += pal(0.85) * contour * (0.35 + uTreble * 1.1);
-  col += pal(0.95) * exp(-r * 4.0) * uPulse * 0.45;
+  col += pal(0.95) * exp(-r * 4.0) * (uKick * 0.5 + uSnare * 0.2);
   col *= smoothstep(1.3, 0.25, r);
   col *= 0.8 + uGlow * 0.45;
   outColor = vec4(min(col, vec3(1.0)), 1.0);
@@ -70,9 +71,9 @@ void main() {
   // stars twinkle with the highs
   vec2 sp = uv * 120.0;
   float st = hash(floor(sp));
-  float star = step(0.992, st) * smoothstep(0.5, 0.0, length(fract(sp) - 0.5)) * (0.3 + uTreble * 2.0);
+  float star = step(0.992, st) * smoothstep(0.5, 0.0, length(fract(sp) - 0.5)) * (0.3 + uTreble * 1.2 + uHat * 1.8);
   col += vec3(star) * pal(0.95);
-  col += pal(0.95) * uPulse * 0.08;
+  col += pal(0.95) * uSnare * 0.1;
   col *= 0.85 + uGlow * 0.35;
   outColor = vec4(min(col, vec3(1.0)), 1.0);
 }`;
@@ -143,11 +144,12 @@ void main() {
     float a = (t - 0.5) * uP2 * 1.4 + sweep * (0.18 + 0.5 * uP2) * (0.6 + uMid * 0.8);
     vec2 L = beam(p, o, a, 0.0018 + 0.0035 * uGlow);
     vec3 c = pal(0.3 + 0.65 * fract(t + uTime * 0.02));
-    float lit = 0.15 + 1.9 * b * b;
+    float lit = 0.15 + 1.9 * b * b + uKick * 0.35;
     col += c * (L.x * lit + L.y * haze * lit * 0.32);
     col += pal(0.95) * exp(-length(p - o) * 60.0) * (0.4 + b);     // the laser head itself
   }
-  col += pal(0.9) * uPulse * uP3 * 0.16 * haze;                      // strobe on the beat
+  col += pal(0.9) * uSnare * uP3 * 0.18 * haze;                      // strobe on the snare
+  col += pal(0.7) * uHat * 0.04 * haze;                              // hats shimmer in the haze
   col *= refl * (0.85 + uGlow * 0.3);
   outColor = vec4(min(col, vec3(1.0)), 1.0);
 }`;

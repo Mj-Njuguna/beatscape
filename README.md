@@ -17,6 +17,12 @@ beatscape has no accounts, no analytics and no server. Audio is analysed in your
 
 The optional Spotify connection (see below) talks directly from your browser to Spotify using your own Spotify app. Its sign-in token is stored only in your browser, and **Disconnect** removes it.
 
+## Staying in time
+
+beatscape listens for the kick, snare and hats separately, on a short, fast analysis so hits stay sharp, and runs a beat clock that locks onto the song's tempo within a few seconds (the controls show it, for example **122 BPM**). Locked, beats land on the grid even through soft passages and breakdowns, scenes move with each drum, and automatic scene changes wait for the downbeat.
+
+For your own files and the demo, beatscape holds the visuals back by the delay your speakers report, so they land with what you hear. Bluetooth speakers and TVs can add more than the browser knows about: raise **Tune → Sync delay** until the visuals hit on the beat.
+
 ## Spotify and song names
 
 - **Your own files:** title, artist, album and cover art are read from the file's tags (MP3 and FLAC), falling back to a tidied file name.

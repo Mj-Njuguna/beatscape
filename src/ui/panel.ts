@@ -13,6 +13,8 @@ export interface PanelActions {
   toggleRecording(): boolean;
   isRecording(): boolean;
   notify(message: string): void;
+  /** the speakers' own delay beatscape already allows for, in ms (null when it cannot know) */
+  speakerDelay(): number | null;
   /** Spotify was connected or disconnected here */
   spotifyChanged(): void;
   close(): void;
@@ -85,7 +87,7 @@ export class Panel {
         this.range('sensitivity', 'Sensitivity', s.sensitivity, 0, 1, 0.05),
         this.range('smoothing', 'Smoothing', s.smoothing, 0, 1, 0.05),
         this.range('beatSensitivity', 'Beat detection', s.beatSensitivity, 0, 1, 0.05),
-        this.range('delayMs', 'Sync delay', s.delayMs, 0, 600, 10, 'ms', 'Bluetooth speakers play late. Raise this until the visuals land on the beat you hear.'),
+        this.range('delayMs', 'Sync delay', s.delayMs, 0, 600, 10, 'ms', this.syncHint()),
       ]),
       this.section('Auto switch', 'auto', 'Change scene on its own while the music plays.', [
         this.choices<AutoCycle>('autoCycle', s.autoCycle, [['off', 'Off'], ['beats16', 'Every 16 beats'], ['beats32', 'Every 32 beats'], ['beats64', 'Every 64 beats'], ['sec30', 'Every 30 s'], ['sec60', 'Every minute'], ['sec120', 'Every 2 minutes']]),
@@ -126,6 +128,14 @@ export class Panel {
       this.store.update({ [key]: Number(input.value) } as Partial<Settings>);
     });
     return h('div', { class: 'row' }, h('label', { htmlFor: id }, label), out, input, hint ? h('p', { class: 'hint', style: { gridColumn: '1 / -1', margin: '0.2rem 0 0' } }, hint) : null);
+  }
+
+  private syncHint(): string {
+    const own = this.a.speakerDelay();
+    const base = 'Raise this until the visuals land on the beat you hear.';
+    return own !== null && own > 0
+      ? `beatscape already holds the visuals back ${own} ms for these speakers. ${base}`
+      : `Bluetooth speakers and TVs play late. ${base}`;
   }
 
   private toggle(key: keyof Settings, label: string, value: boolean): HTMLElement {

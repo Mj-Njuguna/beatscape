@@ -42,7 +42,7 @@ class Vinyl extends Canvas2DScene {
 
     const m = Math.min(w, h);
     const cx = w / 2, cy = h / 2;
-    const R = m * 0.36 * (1 + 0.025 * this.bassS + 0.015 * f.pulse);
+    const R = m * 0.36 * (1 + 0.025 * this.bassS + 0.02 * f.kick);
 
     // spotlight pool on the floor
     const pool = g.createRadialGradient(cx, cy, R * 0.6, cx, cy, R * 2.1);
@@ -115,7 +115,7 @@ class Vinyl extends Canvas2DScene {
 
     // tonearm: pivots off the top right, needle riding the grooves and bouncing on the bass
     if (p.tonearm) {
-      this.arm += ((0.62 + 0.05 * this.bassS) - this.arm) * Math.min(1, f.dt * 4);
+      this.arm += ((0.62 + 0.03 * this.bassS + 0.04 * f.kick) - this.arm) * Math.min(1, f.dt * 6);
       const px = cx + R * 1.12, py = cy - R * 0.92;
       const tx = cx + Math.cos(-0.35) * R * this.arm * 1.05, ty = cy + Math.sin(-0.35) * R * this.arm * 1.05 + R * 0.25;
       g.lineCap = 'round';

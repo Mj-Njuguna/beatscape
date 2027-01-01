@@ -426,6 +426,13 @@ body.chrome-hidden .np-card.pinned:hover .np-mini { max-width: 9rem; opacity: 1;
 .np-big .np-ctl.toggle .disc { background: var(--moon); }
 .np-big .np-ctl.toggle:is(:hover, :focus-visible) .disc { translate: 0 0; }
 
+/* ---------- the locked tempo, in the controls ---------- */
+.tempo { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0 0.6rem; font-family: var(--mono); font-size: 0.7rem; color: var(--haze); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.beat-light { width: 0.45rem; height: 0.45rem; border-radius: 50%; background: var(--line-strong); }
+.beat-light.flash { animation: beat-flash 420ms ease-out; }
+/* holds bright for the first part of the beat, so it reads from across the room */
+@keyframes beat-flash { 0%, 30% { background: var(--accent); scale: 1.7; box-shadow: 0 0 0.8rem var(--accent); } }
+
 /* ---------- full-screen icon: four corners swing half a turn between expand and collapse ---------- */
 .fs-icon { display: inline-grid; width: 1rem; height: 1rem; }
 .fs-icon svg { width: 100%; height: 100%; overflow: visible; }

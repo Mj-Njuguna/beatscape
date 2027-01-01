@@ -41,6 +41,8 @@ export class Rail {
   private skipBtns: HTMLButtonElement[];
   private activeId = '';
   private fsBtn: HTMLButtonElement;
+  private tempo = h('span', { class: 'tempo', hidden: true, title: 'The tempo beatscape has locked onto' }, h('span', { class: 'beat-light', 'aria-hidden': 'true' }), h('span', { class: 'bpm' }));
+  private tempoBpm: number | null = null;
 
   constructor(a: RailActions) {
     this.sourceBtn = chip('No source', () => a.changeSource(), { title: 'Change what beatscape listens to' }, this.sourceDot);
@@ -76,7 +78,7 @@ export class Rail {
     this.el = h('nav', { class: 'rail chrome', 'aria-label': 'Controls' },
       this.caption,
       scenes,
-      h('div', { class: 'group left' }, home, this.sourceBtn, this.transport),
+      h('div', { class: 'group left' }, home, this.sourceBtn, this.tempo, this.transport),
       h('div', { class: 'group right' }, this.fsBtn, tune),
     );
   }
@@ -109,6 +111,21 @@ export class Rail {
     if (this.fsBtn.dataset.fs === (on ? 'on' : 'off')) return;
     this.fsBtn.dataset.fs = on ? 'on' : 'off';
     rollTo(this.fsBtn.querySelector('.roll'), on ? 'Exit full screen' : 'Full screen');
+  }
+
+  /** Shows the locked tempo, with a light that flashes on each tracked beat. */
+  setTempo(bpm: number | null, beat: boolean): void {
+    if (bpm !== this.tempoBpm) {
+      this.tempoBpm = bpm;
+      this.tempo.hidden = bpm === null;
+      this.tempo.querySelector('.bpm')!.textContent = bpm === null ? '' : `${bpm} BPM`;
+    }
+    if (beat && bpm !== null) {
+      const light = this.tempo.querySelector('.beat-light')!;
+      light.classList.remove('flash');
+      void (light as HTMLElement).offsetWidth;
+      light.classList.add('flash');
+    }
   }
 
   /** The live dot on the source button swells on the beat, like a level light. */

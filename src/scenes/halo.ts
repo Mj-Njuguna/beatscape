@@ -20,7 +20,7 @@ class Halo extends Canvas2DScene {
     this.angle += f.dt * (0.05 + (p.spin as number) * (0.2 + f.energy * 0.6)) * (0.4 + rc.speed * 1.2);
 
     const bars = Math.round(p.bars as number);
-    const r0 = m * 0.15 * (1 + 0.35 * this.bassS + 0.08 * f.pulse);
+    const r0 = m * 0.15 * (1 + 0.3 * this.bassS + 0.12 * f.kick); // the orb punches with the kick
     const maxLen = m * 0.3;
     const width = Math.max(1.5 * pr, ((Math.PI * r0) / bars) * 0.62);
     g.lineCap = 'round';
@@ -46,7 +46,7 @@ class Halo extends Canvas2DScene {
     grad.addColorStop(1, css(rc.palette, 0.3, 0.25));
     g.fillStyle = grad;
     g.beginPath(); g.arc(cx, cy, r0, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = css(rc.palette, 0.85, 0.9, f.pulse * 0.5);
+    g.strokeStyle = css(rc.palette, 0.85, 0.9, f.snare * 0.6); // its rim flashes on the snare
     g.lineWidth = Math.max(2, r0 * 0.04);
     g.beginPath(); g.arc(cx, cy, r0, 0, Math.PI * 2); g.stroke();
 
