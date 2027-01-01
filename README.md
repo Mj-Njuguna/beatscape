@@ -4,7 +4,7 @@ A free, open-source music visualiser made for desktops and big screens. Put musi
 
 **Live app:** https://mj-njuguna.github.io/beatscape/
 
-- Nine scenes: Halo, Ridgelines, Tunnel, Nebula, Kaleido, Spectrum, Swarm, Scope and Milkdrop (hundreds of classic community presets via [Butterchurn](https://github.com/jberg/butterchurn)).
+- Eleven scenes: Halo, Ridgelines, Tunnel, Nebula, Kaleido, Spectrum, Swarm, Scope, Lasers, Vinyl (the song's cover as the record label) and Milkdrop (hundreds of classic community presets via [Butterchurn](https://github.com/jberg/butterchurn)).
 - Listens to whatever you choose: system or tab audio (Spotify, YouTube…), a microphone, your own audio files, or a built-in demo beat.
 - Tune everything: colour palettes (or your own colours), glow, speed, sensitivity, smoothing, beat detection and a sync delay for Bluetooth speakers.
 - Saved looks you can export and import as files, automatic scene switching on beats or time, and video clip recording.
@@ -25,7 +25,7 @@ The optional Spotify connection (for song names, see below) talks directly from 
   2. Add the Redirect URI shown in **Tune → Song names** (for the live app, `https://mj-njuguna.github.io/beatscape/`).
   3. Paste the app's Client ID into **Tune → Song names** and press **Connect Spotify**.
 
-  While you capture system audio, the current song, artist and album art then appear on screen.
+  While you capture system audio, the current song, artist and album art then appear on screen, with its progress. Move the mouse to see a small card at the top right; click it for a full now-playing view with a clock, and double-click that view (or press its minimise button, or Back) to shrink it again.
 
 ## Using it
 
@@ -41,7 +41,7 @@ The optional Spotify connection (for song names, see below) talks directly from 
 | ← → | Previous or next scene (when controls are hidden) |
 | Enter, ↑ ↓ | Show controls |
 | 1 to 4 | Pick a source (on the start screen) |
-| 1 to 9 | Jump to a scene |
+| 1 to 9, 0 | Jump to a scene |
 | [ ] | Previous or next Milkdrop preset |
 | C | Next colours |
 | R | Surprise me |

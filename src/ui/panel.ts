@@ -47,7 +47,7 @@ export class Panel {
     store.subscribe((_s, changed) => {
       if (!this.open) return;
       // rebuild only when something outside a slider drag changed (keeps focus stable while sliding)
-      if (changed.some((k) => ['scene', 'palette', 'customPalette', 'autoCycle', 'shuffle', 'trackDisplay', 'quality', 'showFps'].includes(k))) this.render();
+      if (changed.some((k) => ['scene', 'palette', 'customPalette', 'autoCycle', 'shuffle', 'trackDisplay', 'quality', 'showFps', 'beatKick'].includes(k))) this.render();
     });
   }
 
@@ -75,6 +75,7 @@ export class Panel {
         this.palettes(s),
         this.range('glow', 'Glow', s.glow, 0, 1, 0.05),
         this.range('speed', 'Speed', s.speed, 0, 1, 0.05),
+        this.toggle('beatKick', 'Zoom on the beat', s.beatKick),
         h('div', { class: 'inline', style: { marginTop: '0.6rem' } }, h('button', { class: 'btn', 'data-key': 'randomise', on: { click: () => this.a.randomise() } }, 'Surprise me')),
       ]),
       this.section('Response', 'response', 'How the visuals follow the music.', [
@@ -248,7 +249,7 @@ export class Panel {
       ['← →', 'Previous or next scene (when controls are hidden)'],
       ['Enter, ↑ ↓', 'Show controls'],
       ['1 to 4', 'Pick a source on the start screen'],
-      ['1 to 9', 'Jump to a scene'],
+      ['1 to 9, 0', 'Jump to a scene'],
       ['[ ]', 'Previous or next Milkdrop preset'],
       ['C', 'Next colours'],
       ['R', 'Surprise me'],

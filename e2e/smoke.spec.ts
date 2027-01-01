@@ -63,8 +63,9 @@ test('demo beat drives the default scene, keys switch scenes, settings persist',
 test('every built-in scene renders without errors', async ({ page }) => {
   await page.goto('./');
   await page.getByRole('button', { name: /Try the demo beat/ }).click();
-  for (let i = 1; i <= 8; i++) {
-    await page.keyboard.press(String(i));
+  // 1 to 9, then 0 for the tenth scene (Milkdrop has its own test)
+  for (const key of ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0']) {
+    await page.keyboard.press(key);
     await page.waitForTimeout(500);
     await expect(page.locator('#stage canvas')).toHaveCount(1);
   }
@@ -74,7 +75,7 @@ test('every built-in scene renders without errors', async ({ page }) => {
 test('Milkdrop loads its library and presets', async ({ page }) => {
   await page.goto('./');
   await page.getByRole('button', { name: /Try the demo beat/ }).click();
-  await page.keyboard.press('9');
+  await page.locator('.scene-btn[data-scene="milkdrop"]').click();
   await expect(page.locator('.scene-btn[aria-pressed="true"]')).toHaveAccessibleName('Milkdrop');
   await page.waitForTimeout(4000);
   await expect(page.locator('.toast')).not.toContainText('cannot run');

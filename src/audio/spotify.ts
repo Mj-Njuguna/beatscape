@@ -6,8 +6,14 @@ export interface NowPlaying {
   title: string;
   artist: string;
   album: string;
+  /** ~300 px cover, for small placements */
   art: string | null;
+  /** ~640 px cover, for the big now-playing overlay */
+  artLarge: string | null;
   playing: boolean;
+  /** position and length of the song when Spotify answered */
+  progressMs: number;
+  durationMs: number;
 }
 
 interface Tokens { access: string; refresh: string; expires: number; clientId: string }
@@ -107,19 +113,26 @@ async function accessToken(): Promise<string | null> {
 }
 
 interface Image { url: string; width: number | null }
-interface Item { name: string; artists?: { name: string }[]; album?: { name: string; images: Image[] }; show?: { name: string; images: Image[] } }
+interface Item { name: string; duration_ms?: number; artists?: { name: string }[]; album?: { name: string; images: Image[] }; show?: { name: string; images: Image[] } }
 
-export function parseNowPlaying(data: { is_playing?: boolean; item?: Item | null } | null): NowPlaying | null {
+/** The image closest to `size` pixels wide. */
+function pick(images: Image[], size: number): string | null {
+  return [...images].sort((a, b) => Math.abs((a.width ?? size) - size) - Math.abs((b.width ?? size) - size))[0]?.url ?? null;
+}
+
+export function parseNowPlaying(data: { is_playing?: boolean; progress_ms?: number | null; item?: Item | null } | null): NowPlaying | null {
   const it = data?.item;
   if (!it?.name) return null;
   const images = it.album?.images ?? it.show?.images ?? [];
-  const art = [...images].sort((a, b) => Math.abs((a.width ?? 300) - 300) - Math.abs((b.width ?? 300) - 300))[0]?.url ?? null;
   return {
     title: it.name,
     artist: it.artists?.map((a) => a.name).join(', ') ?? it.show?.name ?? '',
     album: it.album?.name ?? '',
-    art,
+    art: pick(images, 300),
+    artLarge: pick(images, 640),
     playing: !!data?.is_playing,
+    progressMs: Math.max(0, data?.progress_ms ?? 0),
+    durationMs: Math.max(0, it.duration_ms ?? 0),
   };
 }
 

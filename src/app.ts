@@ -2,12 +2,15 @@
 import { AudioEngine, SourceError, type SourceKind, type TrackInfo } from './audio/engine';
 import * as spotify from './audio/spotify';
 import { PALETTES, resolvePalette } from './scenes/palettes';
-import { SCENES, sceneById } from './scenes/registry';
+import { SCENES, sceneById, sceneKey } from './scenes/registry';
 import { paramValues, type Scene, type SceneDef } from './scenes/types';
+import { nowPlaying } from './state/nowplaying';
 import { loadPresets } from './state/presets';
 import { SettingsStore, type Settings } from './state/settings';
 import { download, h } from './ui/dom';
-import { countIn, cursorDot } from './ui/motion';
+import { paletteAccent } from './ui/colour';
+import { countIn } from './ui/motion';
+import { NowPlayingUI } from './ui/nowplaying';
 import { Panel } from './ui/panel';
 import { Rail } from './ui/rail';
 import { isBackKey, isTyping, keyToDirection, moveFocus } from './ui/spatial';
@@ -37,6 +40,12 @@ export class App {
   private sourceTrack: TrackInfo = { title: '', artist: '' };
   private spotifyTimer = 0;
   private spotifyKey = '';
+  /** Spotify's now playing: the compact card (top right) and the full view with the clock */
+  private np = new NowPlayingUI();
+  /** the rail plus the Spotify card and view: everything the arrow keys move through while controls show */
+  private hud: HTMLElement;
+  private stillTimer = 0;
+  private kick = 0;
   private toastEl = h('div', { class: 'toast gone', role: 'status' });
   private fpsEl = h('div', { class: 'fps', hidden: true });
   private dropEl = h('div', { class: 'drop', hidden: true }, h('span', {}, h('span', { class: 'dot' }), 'Drop audio files to play them'));
@@ -59,7 +68,6 @@ export class App {
     // the count-in (first visit per session) lifts away just as the start screen's entrance begins
     const lift = countIn();
     this.start = new StartScreen((k, f) => this.chooseSource(k, f), () => { this.start.hide(); this.showChrome(); }, lift ? lift + 200 : 80);
-    cursorDot();
     this.rail = new Rail({
       chooseScene: (id) => this.setScene(id, true),
       changeSource: () => { this.panel.hide(); this.start.show(this.engine.kind !== null); },
@@ -76,7 +84,15 @@ export class App {
       notify: (m) => this.toast(m),
       close: () => this.closePanel(),
     });
-    root.append(this.stage, this.track.el, this.rail.el, this.panel.el, this.start.el, this.toastEl, this.fpsEl, this.dropEl);
+    this.hud = h('div', { class: 'hud' }, this.rail.el, this.np.card, this.np.stage);
+    this.np.onToggle = (open) => {
+      document.body.classList.toggle('np-open', open);
+      this.np.setCardShown(!open);
+      if (!open && !this.chromeHidden) this.np.card.focus({ preventScroll: true });
+      this.showChrome();
+    };
+    this.applyAccent(this.store.value);
+    root.append(this.stage, this.track.el, this.hud, this.panel.el, this.start.el, this.toastEl, this.fpsEl, this.dropEl);
 
     this.engine.onTrackChange = (t) => this.showTrack(t);
     this.engine.onSourceEnded = (m) => { this.rail.setSource(null); this.start.show(false); this.start.showError(m); };
@@ -112,6 +128,7 @@ export class App {
 
   private showTrack(t: TrackInfo): void {
     this.sourceTrack = t;
+    if (!this.spotifyKey) nowPlaying.set({ title: t.title, artist: t.artist, art: t.art ?? null });
     // while Spotify is answering for system/mic capture, its song info wins over the generic source label
     if (this.spotifyKey && (this.engine.kind === 'system' || this.engine.kind === 'mic')) return;
     this.track.show(t, !this.reducedMotion);
@@ -123,15 +140,21 @@ export class App {
     const live = this.engine.kind === 'system' || this.engine.kind === 'mic';
     if (!live || !spotify.isConnected()) {
       if (this.spotifyKey) { this.spotifyKey = ''; this.track.show(this.sourceTrack, !this.reducedMotion); }
+      this.np.update(null);
+      nowPlaying.set({ title: this.sourceTrack.title, artist: this.sourceTrack.artist, art: this.sourceTrack.art ?? null });
       if (live) this.spotifyTimer = window.setTimeout(() => this.pollSpotify(), 15000);
       return;
     }
     spotify.fetchNowPlaying()
       .then((np) => {
+        this.np.update(np); // every answer: keeps progress and play/pause in sync
+        this.np.setCardShown(true);
         const key = np ? `${np.title}|${np.artist}` : '';
         if (key === this.spotifyKey) return;
         this.spotifyKey = key;
-        this.track.show(np ? { title: np.title, artist: np.artist, album: np.album, art: np.art } : this.sourceTrack, !this.reducedMotion);
+        const info = np ? { title: np.title, artist: np.artist, album: np.album, art: np.art } : this.sourceTrack;
+        nowPlaying.set({ title: info.title, artist: info.artist, art: info.art ?? null });
+        this.track.show(info, !this.reducedMotion);
       })
       .catch(() => { /* offline or rate-limited: try again next round */ })
       .finally(() => { if (document.visibilityState === 'visible') this.spotifyTimer = window.setTimeout(() => this.pollSpotify(), 5000); });
@@ -206,8 +229,17 @@ export class App {
     this.engine.tuning = { sensitivity: s.sensitivity, smoothing: s.smoothing, beatSensitivity: s.beatSensitivity };
   }
 
+  /** The interface accent follows the colours of the scene on screen. */
+  private applyAccent(s: Readonly<Settings>): void {
+    const { accent, ink } = paletteAccent(resolvePalette(s.palette, s.customPalette));
+    document.documentElement.style.setProperty('--accent', accent);
+    document.documentElement.style.setProperty('--accent-ink', ink);
+  }
+
   private onSettings(s: Readonly<Settings>, changed: (keyof Settings)[]): void {
     this.applyTuning(s);
+    if (changed.includes('palette') || changed.includes('customPalette')) this.applyAccent(s);
+    if (changed.includes('beatKick') && !s.beatKick) { this.kick = 0; this.stage.style.transform = ''; }
     if (changed.includes('scene') && s.scene !== this.sceneDef.id) void this.setScene(s.scene, true);
     if (changed.includes('quality')) { this.autoScale = 1; this.resize(); }
     if (changed.includes('showFps')) this.fpsEl.hidden = !s.showFps;
@@ -242,7 +274,7 @@ export class App {
 
   private hideChrome(): void {
     if (this.panel.open || this.start.visible || this.engine.kind === null) { this.showChrome(); return; }
-    if (this.rail.el.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+    if (this.hud.contains(document.activeElement) && !this.np.isOpen) (document.activeElement as HTMLElement).blur();
     document.body.classList.add('chrome-hidden', 'idle');
   }
 
@@ -276,7 +308,14 @@ export class App {
 
   // ---------------------------------------------------------------- input
   private bindInput(): void {
-    const wake = () => { if (!this.start.visible) this.showChrome(); };
+    const wake = () => {
+      if (!this.start.visible) this.showChrome();
+      // the pointer itself hides after two still seconds, even while the controls are up
+      document.body.classList.remove('still');
+      clearTimeout(this.stillTimer);
+      this.stillTimer = window.setTimeout(() => document.body.classList.add('still'), 2000);
+    };
+    document.addEventListener('fullscreenchange', () => this.rail.setFullscreen(!!document.fullscreenElement));
     window.addEventListener('pointermove', wake);
     window.addEventListener('pointerdown', wake);
     window.addEventListener('keydown', (e) => this.onKey(e));
@@ -306,12 +345,13 @@ export class App {
     if (isBackKey(e) && !(typing && e.key !== 'Escape')) {
       e.preventDefault();
       if (this.panel.open) this.closePanel();
+      else if (this.np.isOpen) this.np.close();
       else if (this.start.visible && this.engine.kind) { this.start.hide(); this.showChrome(); }
       else if (!this.chromeHidden) this.hideChrome();
       return;
     }
     if (typing) return;
-    const layer: HTMLElement | null = this.panel.open ? this.panel.el : this.start.visible ? this.start.el : this.chromeHidden ? null : this.rail.el;
+    const layer: HTMLElement | null = this.panel.open ? this.panel.el : this.start.visible ? this.start.el : this.chromeHidden ? null : this.hud;
     const dir = keyToDirection(e);
 
     if (dir && layer) {
@@ -335,7 +375,7 @@ export class App {
     }
 
     const k = e.key.toLowerCase();
-    if (/^[1-9]$/.test(e.key) && !e.ctrlKey && !e.metaKey) { const s = SCENES[Number(e.key) - 1]; if (s) void this.setScene(s.id, true); return; }
+    if (/^[0-9]$/.test(e.key) && !e.ctrlKey && !e.metaKey) { const s = SCENES.find((_, i) => sceneKey(i) === e.key); if (s) void this.setScene(s.id, true); return; }
     switch (k) {
       case 'f': void this.toggleFullscreen(); break;
       case 't': this.togglePanel(); break;
@@ -435,8 +475,25 @@ export class App {
     }
 
     this.updateTrack(frame, s);
+    this.updateNowPlaying(frame);
+    this.updateKick(frame, s);
     this.updateCycle(frame, s);
     this.updateQuality(frame.dt, s);
+  }
+
+  /** The stage thumps on the beat: a slight zoom that springs back. */
+  private updateKick(f: AudioFrame, s: Readonly<Settings>): void {
+    if (!s.beatKick || this.reducedMotion || this.engine.kind === null) return;
+    const before = this.kick;
+    this.kick = Math.max(this.kick * Math.exp(-f.dt * 9), f.beat ? 1 : 0);
+    if (Math.abs(this.kick - before) > 0.002 || (this.kick < 0.002 && before >= 0.002)) {
+      this.stage.style.transform = this.kick < 0.002 ? '' : `scale(${(1 + 0.022 * this.kick).toFixed(4)})`;
+    }
+  }
+
+  private updateNowPlaying(f: AudioFrame): void {
+    this.np.frame(f.pulse);
+    if (this.spotifyKey) this.track.setProgress(this.np.progress(), !this.np.paused);
   }
 
   private updateTrack(f: AudioFrame, s: Readonly<Settings>): void {

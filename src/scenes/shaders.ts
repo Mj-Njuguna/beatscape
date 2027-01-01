@@ -108,3 +108,56 @@ export const nebulaScene = shaderDef({
     { key: 'swell', label: 'Bass swell', type: 'range', min: 0, max: 1, step: 0.05, default: 0.6 },
   ],
 });
+
+const LASERS = `
+// one beam from origin o pointing up at angle a: x = sharp core, y = wide glow lighting the haze
+vec2 beam(vec2 p, vec2 o, float a, float w) {
+  vec2 d = vec2(sin(a), cos(a));
+  vec2 v = p - o;
+  float along = dot(v, d);
+  float gate = smoothstep(-0.04, 0.02, along); // soft start at the head, no hard edge in the glow
+  along = max(along, 0.0);
+  float perp = abs(v.x * d.y - v.y * d.x);
+  float fade = exp(-along * 0.35) * gate;
+  float ww = w * (1.0 + along * 0.8);
+  return vec2(exp(-perp / ww), exp(-perp / (ww * 14.0))) * fade;
+}
+void main() {
+  vec2 p = (gl_FragCoord.xy - vec2(0.5 * uRes.x, 0.0)) / uRes.y;
+  const float floorY = 0.1;
+  // below the rig the floor mirrors the show, dimmed
+  float refl = 1.0;
+  if (p.y < floorY) { p.y = 2.0 * floorY - p.y; refl = 0.22; }
+  float n = floor(uP1);
+  float halfW = 0.5 * uRes.x / uRes.y;
+  float haze = 0.35 + 0.65 * fbm3(p * vec2(2.2, 3.0) + vec2(uTime * 0.18, -uTime * 0.07));
+  vec3 col = uBg * (0.5 + 0.5 * haze);
+  for (int i = 0; i < 14; i++) {
+    float fi = float(i);
+    if (fi >= n) break;
+    float t = (fi + 0.5) / n;
+    float b = band(0.04 + t * 0.85);
+    vec2 o = vec2((t - 0.5) * halfW * 1.5, floorY);
+    // each head sweeps on its own clock; the fan opens with the spread setting and the mids
+    float sweep = sin(uTime * (0.5 + 0.35 * fract(fi * 0.618)) + fi * 2.1);
+    float a = (t - 0.5) * uP2 * 1.4 + sweep * (0.18 + 0.5 * uP2) * (0.6 + uMid * 0.8);
+    vec2 L = beam(p, o, a, 0.0018 + 0.0035 * uGlow);
+    vec3 c = pal(0.3 + 0.65 * fract(t + uTime * 0.02));
+    float lit = 0.15 + 1.9 * b * b;
+    col += c * (L.x * lit + L.y * haze * lit * 0.32);
+    col += pal(0.95) * exp(-length(p - o) * 60.0) * (0.4 + b);     // the laser head itself
+  }
+  col += pal(0.9) * uPulse * uP3 * 0.16 * haze;                      // strobe on the beat
+  col *= refl * (0.85 + uGlow * 0.3);
+  outColor = vec4(min(col, vec3(1.0)), 1.0);
+}`;
+
+export const lasersScene = shaderDef({
+  id: 'lasers', name: 'Lasers', blurb: 'A laser rig sweeping through the haze', gel: ['#46e39a', '#e8467c'],
+  frag: LASERS, keys: ['heads', 'spread', 'strobe'],
+  params: [
+    { key: 'heads', label: 'Laser heads', type: 'range', min: 3, max: 14, step: 1, default: 8 },
+    { key: 'spread', label: 'Fan spread', type: 'range', min: 0, max: 1, step: 0.05, default: 0.55 },
+    { key: 'strobe', label: 'Strobe on beats', type: 'range', min: 0, max: 1, step: 0.05, default: 0.5 },
+  ],
+});

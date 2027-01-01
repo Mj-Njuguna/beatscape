@@ -17,6 +17,20 @@ export function setRoll(el: Element | null, text: string): void {
   el?.querySelectorAll(':scope > span').forEach((s) => (s.textContent = text));
 }
 
+/** Changes a rolling label with motion: the old word exits upward, the new one rises in from below. */
+export function rollTo(el: Element | null, text: string): void {
+  const spans = el?.querySelectorAll<HTMLElement>(':scope > span');
+  const a = spans?.[0];
+  if (!a || a.textContent === text) return;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { setRoll(el!, text); return; }
+  const out = a.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(-105%)' }], { duration: 180, easing: 'cubic-bezier(0.55, 0, 1, 0.45)', fill: 'forwards' });
+  out.onfinish = () => {
+    setRoll(el!, text);
+    a.animate([{ transform: 'translateY(105%)' }, { transform: 'translateY(0)' }], { duration: 480, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
+    out.cancel();
+  };
+}
+
 interface Pull { el: HTMLElement; strength: number; reach: number; on: boolean }
 const pulls = new Set<Pull>();
 
@@ -55,39 +69,6 @@ function release(p: Pull): void {
   p.el.style.removeProperty('--mag-d');
   p.el.style.removeProperty('--mag-e');
   p.el.style.translate = '';
-}
-
-const INTERACTIVE = 'a, button, input, label, select, [role="button"]';
-
-/**
- * A small dot that trails the mouse and swells over anything clickable. It sits on top of the
- * native cursor (never replaces it) and hides with the rest of the chrome when idle.
- */
-export function cursorDot(): void {
-  if (!richMotion()) return;
-  const dot = h('div', { class: 'cursor', 'aria-hidden': 'true' });
-  document.body.append(dot);
-  let tx = 0, ty = 0, x = 0, y = 0, raf = 0, last = 0;
-  const step = (t: number) => {
-    const dt = last ? Math.min(0.05, (t - last) / 1000) : 1 / 60;
-    last = t;
-    const k = 1 - Math.exp(-dt * 16);
-    x += (tx - x) * k;
-    y += (ty - y) * k;
-    dot.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
-    if (Math.abs(tx - x) + Math.abs(ty - y) > 0.3) raf = requestAnimationFrame(step);
-    else { raf = 0; last = 0; }
-  };
-  window.addEventListener('pointermove', (e) => {
-    if (e.pointerType !== 'mouse') return;
-    tx = e.clientX; ty = e.clientY;
-    if (!dot.classList.contains('on')) { x = tx; y = ty; }
-    dot.classList.add('on');
-    const target = e.target instanceof Element ? e.target : null;
-    dot.classList.toggle('hover', !!target?.closest(INTERACTIVE));
-    if (!raf) raf = requestAnimationFrame(step);
-  }, { passive: true });
-  document.documentElement.addEventListener('pointerleave', () => dot.classList.remove('on'));
 }
 
 const COUNT = ['One', 'Two', 'Three', 'Four'];
