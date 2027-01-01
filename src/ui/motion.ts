@@ -71,6 +71,47 @@ function release(p: Pull): void {
   p.el.style.translate = '';
 }
 
+const INTERACTIVE = 'a, button, input, label, select, textarea, [role="button"], [role="switch"]';
+
+/**
+ * The dot is the pointer: the system cursor is hidden and this dot takes its place, centred on the
+ * exact point that clicks. It trails only a touch, swells over anything clickable, shrinks while
+ * pressed, and hides with the controls when the mouse is still. Only with a mouse or trackpad;
+ * touch screens and TV remotes keep their own behaviour. With reduced motion it follows exactly.
+ */
+export function dotCursor(): void {
+  if (!matchMedia('(pointer: fine)').matches) return;
+  const exact = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const dot = h('div', { class: 'cursor', 'aria-hidden': 'true' });
+  document.body.append(dot);
+  document.documentElement.classList.add('dot-cursor');
+  let tx = 0, ty = 0, x = 0, y = 0, raf = 0, last = 0;
+  const place = () => { dot.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`; };
+  const step = (t: number) => {
+    const dt = last ? Math.min(0.05, (t - last) / 1000) : 1 / 60;
+    last = t;
+    const k = 1 - Math.exp(-dt * 30); // close behind: it is the pointer, not a follower
+    x += (tx - x) * k;
+    y += (ty - y) * k;
+    place();
+    if (Math.abs(tx - x) + Math.abs(ty - y) > 0.2) raf = requestAnimationFrame(step);
+    else { x = tx; y = ty; place(); raf = 0; last = 0; }
+  };
+  window.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'touch') return;
+    tx = e.clientX; ty = e.clientY;
+    if (exact || !dot.classList.contains('on')) { x = tx; y = ty; place(); }
+    dot.classList.add('on');
+    const target = e.target instanceof Element ? e.target : null;
+    dot.classList.toggle('hover', !!target?.closest(INTERACTIVE) && !target.closest('[disabled]'));
+    if (!exact && !raf) raf = requestAnimationFrame(step);
+  }, { passive: true });
+  window.addEventListener('pointerdown', () => dot.classList.add('down'), { passive: true });
+  window.addEventListener('pointerup', () => dot.classList.remove('down'), { passive: true });
+  document.documentElement.addEventListener('pointerleave', () => dot.classList.remove('on'));
+  window.addEventListener('blur', () => dot.classList.remove('on'));
+}
+
 const COUNT = ['One', 'Two', 'Three', 'Four'];
 /** Milliseconds: the first count lingers, the rest land on the beat, a short hold, then the lift. */
 export const COUNT_IN = { first: 560, step: 250, hold: 160, exit: 900 } as const;

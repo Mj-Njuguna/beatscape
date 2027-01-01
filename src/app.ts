@@ -11,7 +11,7 @@ import { loadPresets } from './state/presets';
 import { SettingsStore, type Settings } from './state/settings';
 import { download, h } from './ui/dom';
 import { paletteAccent } from './ui/colour';
-import { countIn } from './ui/motion';
+import { countIn, dotCursor } from './ui/motion';
 import { connectWithSaved } from './ui/spotifyform';
 import { NowPlayingUI, type Transport } from './ui/nowplaying';
 import { Panel } from './ui/panel';
@@ -76,6 +76,7 @@ export class App {
   constructor(root: HTMLElement) {
     // the count-in (first visit per session) lifts away just as the start screen's entrance begins
     const lift = countIn();
+    dotCursor(); // the dot replaces the system pointer
     this.start = new StartScreen((k, f) => this.chooseSource(k, f), () => this.leaveHome(), lift ? lift + 200 : 80, this.store, (m) => this.toast(m));
     this.rail = new Rail({
       chooseScene: (id) => this.setScene(id, true),
