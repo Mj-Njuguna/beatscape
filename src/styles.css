@@ -43,8 +43,22 @@
 /* `hidden` must always win over component display rules */
 [hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; background: var(--night); color: var(--moon); font-family: var(--ui); overflow: hidden; -webkit-font-smoothing: antialiased; }
+/* the system pointer is replaced by the dot (only while the dot runs: mouse or trackpad) */
+.dot-cursor, .dot-cursor * { cursor: none !important; }
 /* the pointer disappears after a moment of stillness, and whenever the controls are away */
 body.idle, body.still, body.still * { cursor: none !important; }
+
+/* the dot: centred on the point that clicks; inverts whatever is under it */
+.cursor {
+  position: fixed; top: 0; left: 0; z-index: 90; width: 0.7rem; height: 0.7rem; margin: -0.35rem 0 0 -0.35rem;
+  pointer-events: none; mix-blend-mode: difference; opacity: 0; transition: opacity var(--t-micro) ease;
+}
+.cursor::before { content: ''; display: block; width: 100%; height: 100%; border-radius: 50%; background: var(--moon); transition: scale var(--t-micro) var(--ease-out-expo); }
+.cursor.on { opacity: 1; }
+.cursor.hover::before { scale: 3; }
+.cursor.down::before { scale: 0.7; }
+.cursor.hover.down::before { scale: 2.4; }
+body.idle .cursor, body.still .cursor { opacity: 0; }
 button, input { font: inherit; color: inherit; }
 button { cursor: pointer; }
 a { color: var(--moon); text-decoration-thickness: 1px; text-decoration-color: var(--accent); text-underline-offset: 0.2em; }
